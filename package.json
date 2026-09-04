@@ -1,0 +1,12 @@
+{
+  "name": "dingtalk-cursor",
+  "version": "1.0.0",
+  "description": "一个本地 Tauri 工具：使用钉钉官方 DingTalk Workspace CLI（DWS）的个人身份授权和实时事件订阅，按规则监听消息并自动回复。",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --check src/app.js && node test-ui.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}

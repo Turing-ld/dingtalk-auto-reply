@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f1e9" />
+    <title>钉钉自动回复</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="规则与服务">
+        <header class="sidebar-brand">
+          <span class="app-mark" aria-hidden="true">回</span>
+          <span>
+            <strong>自动回复</strong>
+            <small>钉钉消息助手</small>
+          </span>
+        </header>
+
+        <div class="sidebar-heading">
+          <div>
+            <span class="sidebar-kicker">自动化</span>
+            <h2>回复规则</h2>
+          </div>
+          <span id="ruleCount" class="count-pill" aria-label="规则数量">0</span>
+        </div>
+
+        <button id="newRule" class="new-rule-button" type="button">
+          <span class="add-glyph" aria-hidden="true">＋</span>
+          <span>
+            <strong>创建新规则</strong>
+            <small>设置新的消息响应</small>
+          </span>
+        </button>
+
+        <nav id="ruleList" class="rule-list" aria-label="回复规则列表"></nav>
+
+        <section class="connections" aria-labelledby="connectionsTitle">
+          <h2 id="connectionsTitle" class="group-label">服务连接</h2>
+          <div class="connection-card">
+            <div class="auth-service">
+              <span class="service-icon dingtalk" aria-hidden="true">D</span>
+              <div class="service-copy">
+                <strong>钉钉工作台</strong>
+                <div id="environment" class="env-badge">正在检查 DWS…</div>
+                <p id="environmentHint" class="environment-hint"></p>
+              </div>
+              <button id="loginDws" class="service-action accent" type="button" disabled>扫码授权</button>
+            </div>
+            <div class="auth-service">
+              <span class="service-icon wechat" aria-hidden="true">微</span>
+              <div class="service-copy">
+                <strong>微信通知</strong>
+                <div id="wechatEnvironment" class="env-badge">Beta · 检查中…</div>
+                <p id="wechatEnvironmentHint" class="environment-hint"></p>
+              </div>
+              <button id="wechatAuth" class="service-action" type="button" disabled>扫码授权</button>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <main class="detail-shell">
+        <form id="ruleForm" class="editor-shell">
+          <input id="ruleId" type="hidden" />
+
+          <header class="detail-toolbar">
+            <div class="detail-heading">
+              <span class="detail-icon" aria-hidden="true">✦</span>
+              <div>
+                <span class="detail-kicker">回复规则</span>
+                <div class="detail-title-line">
+                  <h1 id="formTitle">新增规则</h1>
+                  <span id="formStatus" class="status-pill neutral">未保存</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="toolbar-actions">
+              <button id="startStop" class="secondary" type="button" disabled>启动规则</button>
+              <button class="primary" type="submit">保存更改</button>
+            </div>
+
+            <div id="workspaceTabs" class="segmented-control" role="tablist" aria-label="规则视图">
+              <button id="configTab" type="button" role="tab" aria-selected="true" aria-controls="configPane">
+                <span aria-hidden="true">⌘</span>
+                规则配置
+              </button>
+              <button id="activityTab" type="button" role="tab" aria-selected="false" aria-controls="activityPane" tabindex="-1">
+                <span aria-hidden="true">◉</span>
+                运行活动
+                <span id="activityCount" class="tab-count">0</span>
+              </button>
+            </div>
+          </header>
+
+          <section id="configPane" class="detail-scroll" role="tabpanel" aria-labelledby="configTab">
+            <div class="detail-content">
+              <section class="summary-card" aria-labelledby="summaryTitle">
+                <div class="summary-intro">
+                  <span class="summary-label">当前规则</span>
+                  <h2 id="summaryTitle">让重复消息自动得到回应</h2>
+                  <p>设定目标、触发条件与回复方式，保存后即可运行。</p>
+                </div>
+                <div class="summary-grid" aria-label="规则摘要">
+                  <div class="summary-item">
+                    <span class="summary-symbol target" aria-hidden="true">人</span>
+                    <span><strong id="summaryTargets">不限</strong><small>监听目标</small></span>
+                  </div>
+                  <div class="summary-item">
+                    <span class="summary-symbol trigger" aria-hidden="true">词</span>
+                    <span><strong id="summaryTriggers">全部</strong><small>触发消息</small></span>
+                  </div>
+                  <div class="summary-item">
+                    <span class="summary-symbol time" aria-hidden="true">时</span>
+                    <span><strong id="summarySchedule">8:00–22:00</strong><small>运行时段</small></span>
+                  </div>
+                </div>
+              </section>
+
+              <div class="settings-stack">
+                <section class="settings-section" aria-labelledby="basicsTitle">
+                  <div class="settings-heading">
+                    <span class="section-icon coral" aria-hidden="true">1</span>
+                    <div>
+                      <h2 id="basicsTitle">基本信息</h2>
+                      <p>命名规则并安排每天的运行时间。</p>
+                    </div>
+                  </div>
+                  <div class="settings-card">
+                    <div class="setting-row field-row">
+                      <div class="setting-copy">
+                        <label for="name">规则名称</label>
+                        <small>便于在左侧快速识别</small>
+                      </div>
+                      <input id="name" class="row-input" required maxlength="80" placeholder="例如：售后群自动答复" autocomplete="off" />
+                    </div>
+                    <div class="setting-row field-row">
+                      <div class="setting-copy">
+                        <label for="scheduleRange">每日运行时段</label>
+                        <small id="scheduleRangeHint">留空表示全天，支持跨午夜。</small>
+                      </div>
+                      <input id="scheduleRange" class="row-input compact" type="text" value="8:00-22:00" placeholder="8:00-22:00" inputmode="numeric" autocomplete="off" aria-describedby="scheduleRangeHint" />
+                    </div>
+                    <label class="setting-row toggle-row">
+                      <span class="setting-copy">
+                        <strong>按时自动开启</strong>
+                        <small>进入运行时段后自动恢复规则</small>
+                      </span>
+                      <span class="switch-control">
+                        <input id="scheduleAutoStart" type="checkbox" />
+                        <span aria-hidden="true"></span>
+                      </span>
+                    </label>
+                  </div>
+                </section>
+
+                <section class="settings-section" aria-labelledby="scopeTitle">
+                  <div class="settings-heading">
+                    <span class="section-icon gold" aria-hidden="true">2</span>
+                    <div>
+                      <h2 id="scopeTitle">匹配范围</h2>
+                      <p>确定哪些人、群和消息会命中这条规则。</p>
+                    </div>
+                  </div>
+                  <div class="settings-card">
+                    <div class="setting-row multiline-row">
+                      <div class="setting-copy">
+                        <label for="groupIds">指定群</label>
+                        <small>每行一个群，留空则不限制群</small>
+                      </div>
+                      <div class="control-stack">
+                        <textarea id="groupIds" rows="3" placeholder="name:项目群&#10;id:cidxxxxxxxx"></textarea>
+                        <details class="field-help">
+                          <summary>查看填写格式</summary>
+                          <small>支持 <code>name:群名</code>、<code>id:openConversationId</code> 或原始 ID；同名群请使用 ID。</small>
+                        </details>
+                      </div>
+                    </div>
+                    <div class="setting-row multiline-row">
+                      <div class="setting-copy">
+                        <label for="people">指定人</label>
+                        <small>可与指定群组合匹配</small>
+                      </div>
+                      <div class="control-stack">
+                        <textarea id="people" rows="3" placeholder="name:张三或昵称&#10;user:staffId&#10;open:openDingTalkId"></textarea>
+                        <details class="field-help">
+                          <summary>查看填写格式</summary>
+                          <small>支持 <code>name:</code>/<code>nick:</code> 和 <code>user:</code>/<code>open:</code>；存在歧义时请使用稳定 ID。</small>
+                        </details>
+                      </div>
+                    </div>
+                    <div class="setting-row multiline-row">
+                      <div class="setting-copy">
+                        <label for="triggers">触发词</label>
+                        <small>每行一个，留空匹配全部文本</small>
+                      </div>
+                      <div class="control-stack">
+                        <textarea id="triggers" rows="3" placeholder="价格&#10;报价"></textarea>
+                        <small>消息包含任意一个触发词即可命中。</small>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="settings-section" aria-labelledby="replyTitle">
+                  <div class="settings-heading">
+                    <span class="section-icon blue" aria-hidden="true">3</span>
+                    <div>
+                      <h2 id="replyTitle">回复内容</h2>
+                      <p>编辑自动发送的内容与发送节奏。</p>
+                    </div>
+                  </div>
+                  <div class="settings-card">
+                    <div class="setting-row multiline-row">
+                      <div class="setting-copy">
+                        <label for="replyText">自动回复</label>
+                        <small>留空时仅记录日志，不发送消息</small>
+                      </div>
+                      <textarea id="replyText" rows="4" placeholder="您好，已收到消息，我们会尽快处理。"></textarea>
+                    </div>
+                    <button id="openReplySettings" class="disclosure-row" type="button" aria-haspopup="dialog" aria-controls="replySettingsDialog">
+                      <span class="disclosure-symbol" aria-hidden="true">⏱</span>
+                      <span class="disclosure-copy">
+                        <strong>发送节奏</strong>
+                        <small>延迟回复与重复消息冷却</small>
+                      </span>
+                      <span id="replySettingsSummary" class="disclosure-value">延迟 10 秒 · 冷却 3 分钟</span>
+                      <span class="chevron" aria-hidden="true">›</span>
+                    </button>
+                  </div>
+                </section>
+
+                <section class="settings-section" aria-labelledby="deliveryTitle">
+                  <div class="settings-heading">
+                    <span class="section-icon green" aria-hidden="true">4</span>
+                    <div>
+                      <h2 id="deliveryTitle">通知与发送</h2>
+                      <p>选择命中规则后的通知和消息表现。</p>
+                    </div>
+                  </div>
+                  <div class="settings-card">
+                    <label class="setting-row toggle-row">
+                      <span class="setting-copy">
+                        <strong>Windows 弹窗通知</strong>
+                        <small>桌面显示规则命中提醒</small>
+                      </span>
+                      <span class="switch-control">
+                        <input id="windowsNotify" type="checkbox" checked />
+                        <span aria-hidden="true"></span>
+                      </span>
+                    </label>
+                    <label class="setting-row toggle-row">
+                      <span class="setting-copy">
+                        <strong>微信通知</strong>
+                        <small>通过已绑定的 ClawBot 接收提醒</small>
+                      </span>
+                      <span class="switch-control">
+                        <input id="wechatNotify" type="checkbox" />
+                        <span aria-hidden="true"></span>
+                      </span>
+                    </label>
+                    <label class="setting-row toggle-row">
+                      <span class="setting-copy">
+                        <strong>显示“通过 AI 发送”</strong>
+                        <small>在自动回复消息中保留 AI 标记</small>
+                      </span>
+                      <span class="switch-control">
+                        <input id="aiTag" type="checkbox" checked />
+                        <span aria-hidden="true"></span>
+                      </span>
+                    </label>
+                    <label class="setting-row toggle-row">
+                      <span class="setting-copy">
+                        <strong>群聊引用并 @消息人</strong>
+                        <small>回复原消息并提醒发送者</small>
+                      </span>
+                      <span class="switch-control">
+                        <input id="mentionSender" type="checkbox" />
+                        <span aria-hidden="true"></span>
+                      </span>
+                    </label>
+                  </div>
+                </section>
+
+                <button id="deleteRule" class="delete-rule" type="button" hidden>删除此规则</button>
+              </div>
+            </div>
+          </section>
+
+          <section id="activityPane" class="detail-scroll activity-pane" role="tabpanel" aria-labelledby="activityTab" hidden>
+            <div class="activity-content">
+              <header class="activity-overview">
+                <span class="activity-orb" aria-hidden="true"><span></span></span>
+                <div>
+                  <span class="summary-label">运行活动</span>
+                  <h2>消息处理记录</h2>
+                  <p>这里会持续显示当前规则最近的命中、通知与回复情况。</p>
+                </div>
+                <span id="logHint" class="activity-status">选择规则后查看</span>
+              </header>
+              <div class="activity-log-card">
+                <div class="log-toolbar">
+                  <span><i aria-hidden="true"></i> 实时日志</span>
+                  <small>最多显示 100 条</small>
+                </div>
+                <pre id="logs" tabindex="0">选择规则后查看日志。</pre>
+              </div>
+            </div>
+          </section>
+        </form>
+      </main>
+    </div>
+
+    <dialog id="replySettingsDialog" class="modal-card reply-settings-dialog" aria-labelledby="replySettingsTitle">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">AUTO REPLY SETTINGS</p>
+          <h2 id="replySettingsTitle">自动回复设置</h2>
+        </div>
+        <button id="closeReplySettings" class="icon-button modal-close" type="button" aria-label="关闭自动回复设置">×</button>
+      </div>
+      <div class="reply-settings-fields">
+        <label>
+          延迟发送时间（秒）
+          <input id="replyDelaySeconds" type="number" min="0" max="86400" step="1" value="10" />
+          <small>0 表示立即回复；命中日志和通知不会延迟。</small>
+        </label>
+        <label>
+          自动回复冷却（分钟）
+          <input id="replyCooldownMinutes" type="number" min="0" max="1440" step="1" value="3" />
+          <small>0 表示关闭；回复成功后，冷却期内不再自动回复。</small>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button id="dismissReplySettings" class="primary" type="button">完成</button>
+      </div>
+    </dialog>
+
+    <dialog id="wechatModal" class="modal-card wechat-dialog" aria-labelledby="wechatModalTitle">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">WECHAT NOTIFICATION BETA</p>
+          <h2 id="wechatModalTitle">微信机器人授权</h2>
+        </div>
+        <button id="closeWechatModal" class="icon-button modal-close" type="button" aria-label="关闭微信授权窗口">×</button>
+      </div>
+
+      <div id="wechatQrFrame" class="qr-frame" hidden>
+        <canvas id="wechatQr" aria-label="微信授权二维码"></canvas>
+      </div>
+      <p class="wechat-beta-note">连接的是独立 ClawBot 私聊，不会控制普通微信好友或群聊；长时间未互动后可能需要重新发送“绑定通知”。</p>
+      <p id="wechatLoginMessage" class="wechat-login-message">正在准备微信授权…</p>
+      <p id="wechatSessionHint" class="wechat-session-hint"></p>
+
+      <form id="wechatVerifyForm" class="verify-form" hidden>
+        <label for="wechatVerifyCode">微信验证码</label>
+        <div>
+          <input id="wechatVerifyCode" maxlength="12" autocomplete="one-time-code" inputmode="numeric" placeholder="输入手机上显示的验证码" />
+          <button class="primary" type="submit">提交验证</button>
+        </div>
+      </form>
+
+      <div class="modal-actions">
+        <button id="wechatLogout" class="danger" type="button" hidden>退出微信授权</button>
+        <button id="dismissWechatModal" class="secondary" type="button">关闭</button>
+      </div>
+    </dialog>
+
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script src="app.js"></script>
+  </body>
+</html>
