@@ -21,9 +21,9 @@
 ## 前置条件
 
 1. Windows 10/11。
-2. 点击应用右上角“一键安装 DWS”。应用会下载官方 **v1.0.57** Windows x64 安装包、强制校验 SHA-256，并安装到应用数据目录的 `dws\dws.exe`；全程不需要 Node.js、npm 或管理员权限。
+2. 点击应用右上角“一键安装 DWS”。应用会下载官方 **v1.0.57** Windows x64 安装包、强制校验 SHA-256，并安装到应用数据目录的 `dws\dws.exe`；全程不需要 Node.js、npm 或管理员权限。GitHub 连不上时，会改从同一官方安装包的可访问镜像下载，校验值不变。
 
-   如果网络策略阻止 GitHub 下载，也可手动运行官方安装命令：
+   如果应用内安装仍然失败，也可手动运行官方安装命令：
 
    ```powershell
    irm https://raw.githubusercontent.com/DingTalk-Real-AI/dingtalk-workspace-cli/main/scripts/install.ps1 | iex

@@ -32,6 +32,11 @@ const MAX_REPLY_DELAY_SECONDS: u64 = 86_400;
 const MAX_REPLY_COOLDOWN_MINUTES: u64 = 1_440;
 const DWS_VERSION: &str = "v1.0.57";
 const DWS_WINDOWS_AMD64_URL: &str = "https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/releases/download/v1.0.57/dws-windows-amd64.zip";
+const DWS_WINDOWS_AMD64_MIRRORS: &[&str] = &[
+    "https://cdn.jsdelivr.net/npm/dingtalk-workspace-cli@1.0.57/assets/dws-windows-amd64.zip",
+    "https://unpkg.com/dingtalk-workspace-cli@1.0.57/assets/dws-windows-amd64.zip",
+];
+const DWS_NPM_TARBALL_URL: &str = "https://registry.npmmirror.com/dingtalk-workspace-cli/-/dingtalk-workspace-cli-1.0.57.tgz";
 const DWS_WINDOWS_AMD64_SHA256: &str =
     "db574ed014217f871acafed95bc0dd9ed760bae032601259b985465907791990";
 
@@ -60,16 +65,66 @@ $ProgressPreference = 'SilentlyContinue'
 $installDir = $env:DWS_CURSOR_INSTALL_DIR
 $workDir = Join-Path $installDir ('.dws-install-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $workDir -Force | Out-Null
+function Save-Url([string]$Url, [string]$Dest, [int]$MaxTime) {
+  Remove-Item -LiteralPath $Dest -Force -ErrorAction SilentlyContinue
+  $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+  if (Test-Path -LiteralPath $curl) {
+    & $curl -fL -sS --connect-timeout 12 --retry 2 --max-time $MaxTime -o $Dest $Url
+    if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $Dest)) { return $true }
+    Remove-Item -LiteralPath $Dest -Force -ErrorAction SilentlyContinue
+    return $false
+  }
+  try {
+    Invoke-WebRequest -Uri $Url -OutFile $Dest -UseBasicParsing -TimeoutSec $MaxTime
+    return (Test-Path -LiteralPath $Dest)
+  } catch {
+    Remove-Item -LiteralPath $Dest -Force -ErrorAction SilentlyContinue
+    return $false
+  }
+}
+function Test-DwsSha([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path)) { return $false }
+  $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+  return $actual -eq $env:DWS_CURSOR_EXPECTED_SHA
+}
 try {
   $archive = Join-Path $workDir 'dws.zip'
-  Invoke-WebRequest -Uri $env:DWS_CURSOR_DOWNLOAD_URL -OutFile $archive -UseBasicParsing -TimeoutSec 120
-  $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-  if ($actual -ne $env:DWS_CURSOR_EXPECTED_SHA) { throw 'DWS 安装包 SHA-256 校验失败' }
+  $urls = New-Object System.Collections.Generic.List[string]
+  if ($env:DWS_CURSOR_DOWNLOAD_URL) { $urls.Add($env:DWS_CURSOR_DOWNLOAD_URL) }
+  if ($env:DWS_CURSOR_MIRROR_URLS) {
+    foreach ($part in ($env:DWS_CURSOR_MIRROR_URLS -split '\|')) {
+      if (-not [string]::IsNullOrWhiteSpace($part)) { $urls.Add($part.Trim()) }
+    }
+  }
+  $verified = $false
+  $index = 0
+  foreach ($url in $urls) {
+    $max = 25
+    if ($index -gt 0) { $max = 120 }
+    $index++
+    if ((Save-Url $url $archive $max) -and (Test-DwsSha $archive)) { $verified = $true; break }
+    Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+  }
+  if (-not $verified) {
+    $tgz = Join-Path $workDir 'pkg.tgz'
+    if (-not (Save-Url $env:DWS_CURSOR_NPM_TARBALL $tgz 180)) {
+      throw '下载 DWS 安装包失败：GitHub 不可达，国内镜像也下载失败'
+    }
+    $pkgDir = Join-Path $workDir 'pkg'
+    New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
+    $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+    & $tar -xzf $tgz -C $pkgDir package/assets/dws-windows-amd64.zip
+    if ($LASTEXITCODE -ne 0) { throw '解压国内镜像安装包失败' }
+    $embedded = Join-Path $pkgDir 'package\assets\dws-windows-amd64.zip'
+    if (-not (Test-Path -LiteralPath $embedded)) { throw '国内镜像安装包中没有 Windows 版 DWS' }
+    Move-Item -LiteralPath $embedded -Destination $archive -Force
+    if (-not (Test-DwsSha $archive)) { throw 'DWS 安装包 SHA-256 校验失败' }
+  }
   $extractDir = Join-Path $workDir 'extract'
   Expand-Archive -LiteralPath $archive -DestinationPath $extractDir -Force
   $binary = Get-ChildItem -LiteralPath $extractDir -Filter 'dws.exe' -File -Recurse | Select-Object -First 1
   if ($null -eq $binary) { throw 'DWS 安装包中没有 dws.exe' }
-  Move-Item -LiteralPath $binary.FullName -Destination (Join-Path $installDir 'dws.exe')
+  Move-Item -LiteralPath $binary.FullName -Destination (Join-Path $installDir 'dws.exe') -Force
 } finally {
   Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -811,6 +866,11 @@ fn install_dws_blocking(data_dir: &Path) -> Result<(), String> {
         ])
         .env("DWS_CURSOR_INSTALL_DIR", &install_dir)
         .env("DWS_CURSOR_DOWNLOAD_URL", DWS_WINDOWS_AMD64_URL)
+        .env(
+            "DWS_CURSOR_MIRROR_URLS",
+            DWS_WINDOWS_AMD64_MIRRORS.join("|"),
+        )
+        .env("DWS_CURSOR_NPM_TARBALL", DWS_NPM_TARBALL_URL)
         .env("DWS_CURSOR_EXPECTED_SHA", DWS_WINDOWS_AMD64_SHA256);
     hide_window(&mut command);
     let output = command
@@ -2830,6 +2890,14 @@ mod tests {
         assert!(DWS_WINDOWS_AMD64_URL.contains(DWS_VERSION));
         assert_eq!(DWS_WINDOWS_AMD64_SHA256.len(), 64);
         assert!(INSTALL_DWS_POWERSHELL.contains("Get-FileHash"));
+        assert!(INSTALL_DWS_POWERSHELL.contains("DWS_CURSOR_MIRROR_URLS"));
+        assert!(INSTALL_DWS_POWERSHELL.contains("DWS_CURSOR_NPM_TARBALL"));
+        assert!(DWS_NPM_TARBALL_URL.contains("dingtalk-workspace-cli-1.0.57.tgz"));
+        assert!(!DWS_WINDOWS_AMD64_MIRRORS.is_empty());
+        for url in DWS_WINDOWS_AMD64_MIRRORS {
+            assert!(url.contains("1.0.57"));
+            assert!(url.ends_with("dws-windows-amd64.zip"));
+        }
     }
 
     #[test]
