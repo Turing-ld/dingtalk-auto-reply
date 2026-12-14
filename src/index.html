@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f6f1e9" />
+    <meta name="theme-color" content="#f4f6f9" />
     <title>钉钉自动回复</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -11,33 +11,52 @@
     <div class="app-shell">
       <aside class="sidebar" aria-label="规则与服务">
         <header class="sidebar-brand">
-          <span class="app-mark" aria-hidden="true">回</span>
-          <span>
-            <strong>自动回复</strong>
-            <small>钉钉消息助手</small>
+          <span class="app-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M5.2 5.4h13.6c1.55 0 2.8 1.25 2.8 2.8v6.3c0 1.55-1.25 2.8-2.8 2.8H10.6L6.3 19.6c-.42.23-.92-.12-.84-.6l.48-1.7H5.2c-1.55 0-2.8-1.25-2.8-2.8V8.2c0-1.55 1.25-2.8 2.8-2.8Z" fill="#fff"/>
+              <path d="M10.7 8.8 7.8 11.3l2.9 2.5" stroke="#2563eb" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M8.4 11.3h4.2c1.85 0 3.1.95 3.1 2.75" stroke="#2563eb" stroke-width="1.9" stroke-linecap="round"/>
+            </svg>
           </span>
+          <span class="brand-copy">
+            <strong>钉钉自动回复</strong>
+            <small>DWS 实时监听助手</small>
+          </span>
+          <div class="sidebar-header-actions">
+            <button id="openHelpGuide" class="icon-button sidebar-settings-btn" type="button" title="新手使用指南、CLI 权限与手动安装" aria-label="使用指南" aria-haspopup="dialog" aria-controls="helpGuideDialog">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="10" cy="10" r="7.2"/>
+                <path d="M8.1 7.7a2.1 2.1 0 0 1 3.9 1c0 1.3-2 1.7-2 2.9"/>
+                <circle cx="10" cy="14.3" r=".65" fill="currentColor" stroke="none"/>
+              </svg>
+            </button>
+            <button id="openAppSettings" class="icon-button sidebar-settings-btn" type="button" title="应用设置（托盘、自启与导入导出）" aria-label="应用设置" aria-haspopup="dialog" aria-controls="appSettingsDialog">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="10" cy="10" r="2.6"/>
+                <path d="M10 3.2v1.4M10 15.4v1.4M3.2 10h1.4M15.4 10h1.4M5.2 5.2l1 1M13.8 13.8l1 1M14.8 5.2l-1 1M6.2 13.8l-1 1"/>
+              </svg>
+            </button>
+          </div>
         </header>
 
-        <div class="sidebar-heading">
-          <div>
-            <span class="sidebar-kicker">自动化</span>
+        <div class="sidebar-section-bar">
+          <div class="sidebar-title-group">
             <h2>回复规则</h2>
+            <span id="ruleCount" class="count-pill" aria-label="规则数量">0</span>
           </div>
-          <span id="ruleCount" class="count-pill" aria-label="规则数量">0</span>
+          <button id="newRule" class="new-rule-button" type="button" title="创建新规则">
+            <span aria-hidden="true">＋</span>
+            <span>新建</span>
+          </button>
         </div>
-
-        <button id="newRule" class="new-rule-button" type="button">
-          <span class="add-glyph" aria-hidden="true">＋</span>
-          <span>
-            <strong>创建新规则</strong>
-            <small>设置新的消息响应</small>
-          </span>
-        </button>
 
         <nav id="ruleList" class="rule-list" aria-label="回复规则列表"></nav>
 
         <section class="connections" aria-labelledby="connectionsTitle">
-          <h2 id="connectionsTitle" class="group-label">服务连接</h2>
+          <div class="connections-header">
+            <h2 id="connectionsTitle" class="group-label">服务连接</h2>
+            <button id="openDwsHelpLink" class="text-link-btn" type="button">安装 / 权限帮助</button>
+          </div>
           <div class="connection-card">
             <div class="auth-service">
               <span class="service-icon dingtalk" aria-hidden="true">D</span>
@@ -67,164 +86,226 @@
 
           <header class="detail-toolbar">
             <div class="detail-heading">
-              <span class="detail-icon" aria-hidden="true">✦</span>
-              <div>
-                <span class="detail-kicker">回复规则</span>
-                <div class="detail-title-line">
-                  <h1 id="formTitle">新增规则</h1>
-                  <span id="formStatus" class="status-pill neutral">未保存</span>
-                </div>
+              <h1 id="formTitle">新增规则</h1>
+              <span id="formStatus" class="status-pill neutral">未保存</span>
+            </div>
+
+            <div class="toolbar-right">
+              <div id="workspaceTabs" class="segmented-control" role="tablist" aria-label="规则视图">
+                <button id="configTab" type="button" role="tab" aria-selected="true" aria-controls="configPane">
+                  规则配置
+                </button>
+                <button id="activityTab" type="button" role="tab" aria-selected="false" aria-controls="activityPane" tabindex="-1">
+                  运行活动
+                  <span id="activityCount" class="tab-count">0</span>
+                </button>
               </div>
-            </div>
 
-            <div class="toolbar-actions">
-              <button id="startStop" class="secondary" type="button" disabled>启动规则</button>
-              <button class="primary" type="submit">保存更改</button>
-            </div>
-
-            <div id="workspaceTabs" class="segmented-control" role="tablist" aria-label="规则视图">
-              <button id="configTab" type="button" role="tab" aria-selected="true" aria-controls="configPane">
-                <span aria-hidden="true">⌘</span>
-                规则配置
-              </button>
-              <button id="activityTab" type="button" role="tab" aria-selected="false" aria-controls="activityPane" tabindex="-1">
-                <span aria-hidden="true">◉</span>
-                运行活动
-                <span id="activityCount" class="tab-count">0</span>
-              </button>
+              <div class="toolbar-actions">
+                <button id="startStop" class="secondary" type="button" disabled>启动规则</button>
+                <button class="primary" type="submit">保存更改</button>
+              </div>
             </div>
           </header>
 
           <section id="configPane" class="detail-scroll" role="tabpanel" aria-labelledby="configTab">
             <div class="detail-content">
-              <section class="summary-card" aria-labelledby="summaryTitle">
-                <div class="summary-intro">
-                  <span class="summary-label">当前规则</span>
-                  <h2 id="summaryTitle">让重复消息自动得到回应</h2>
-                  <p>设定目标、触发条件与回复方式，保存后即可运行。</p>
+              <section id="setupGuideBanner" class="setup-banner" aria-live="polite" hidden>
+                <div class="setup-banner-copy">
+                  <strong id="setupGuideTitle">首次使用准备</strong>
+                  <p id="setupGuideText"></p>
+                  <p id="setupGuideDetail" class="setup-banner-detail" hidden></p>
                 </div>
-                <div class="summary-grid" aria-label="规则摘要">
-                  <div class="summary-item">
-                    <span class="summary-symbol target" aria-hidden="true">人</span>
-                    <span><strong id="summaryTargets">不限</strong><small>监听目标</small></span>
-                  </div>
-                  <div class="summary-item">
-                    <span class="summary-symbol trigger" aria-hidden="true">词</span>
-                    <span><strong id="summaryTriggers">全部</strong><small>触发消息</small></span>
-                  </div>
-                  <div class="summary-item">
-                    <span class="summary-symbol time" aria-hidden="true">时</span>
-                    <span><strong id="summarySchedule">8:00–22:00</strong><small>运行时段</small></span>
-                  </div>
+                <div class="setup-banner-actions">
+                  <button id="setupPrimaryAction" class="inline-action-btn accent" type="button">查看说明</button>
+                  <button id="setupSecondaryAction" class="inline-action-btn" type="button">重新检测</button>
+                  <button id="setupOpenGuide" class="inline-action-btn" type="button">使用指南</button>
                 </div>
               </section>
+
+              <section class="summary-strip" aria-labelledby="summaryTitle">
+                <span id="summaryTitle" class="summary-strip-title">规则概览</span>
+                <div class="summary-metrics" aria-label="规则摘要">
+                  <span class="summary-chip">
+                    <small>监听目标</small>
+                    <strong id="summaryTargets">不限</strong>
+                  </span>
+                  <span class="summary-chip">
+                    <small>触发消息</small>
+                    <strong id="summaryTriggers">全部</strong>
+                  </span>
+                  <span class="summary-chip">
+                    <small>运行时段</small>
+                    <strong id="summarySchedule">8:00–22:00</strong>
+                  </span>
+                </div>
+              </section>
+
+              <div id="runningEditBanner" class="inline-banner" hidden>
+                <span>规则正在运行中：修改配置后点击右上角“保存并重启”，将自动停止、保存并重新启动监听。</span>
+              </div>
 
               <div class="settings-stack">
                 <section class="settings-section" aria-labelledby="basicsTitle">
                   <div class="settings-heading">
-                    <span class="section-icon coral" aria-hidden="true">1</span>
-                    <div>
-                      <h2 id="basicsTitle">基本信息</h2>
-                      <p>命名规则并安排每天的运行时间。</p>
+                    <h2 id="basicsTitle">基本信息与时段</h2>
+                    <p>命名规则并设定生效星期与每日运行时间</p>
+                  </div>
+                  <div class="settings-card compact-grid-card">
+                    <div class="grid-two basics-top-grid">
+                      <div class="field-block">
+                        <div class="field-head">
+                          <label for="name">规则名称</label>
+                          <small>左侧列表展示</small>
+                        </div>
+                        <input id="name" class="row-input" required maxlength="80" placeholder="例如：售后群自动答复" autocomplete="off" />
+                      </div>
+                      <div class="field-block">
+                        <div class="field-head">
+                          <label for="scheduleRange">每日运行时段</label>
+                          <small id="scheduleRangeHint">留空全天，支持跨午夜</small>
+                        </div>
+                        <input id="scheduleRange" class="row-input" type="text" value="8:00-22:00" placeholder="8:00-22:00" inputmode="numeric" autocomplete="off" aria-describedby="scheduleRangeHint" />
+                      </div>
+                    </div>
+
+                    <div class="basics-bottom-row">
+                      <div class="weekday-field">
+                        <span class="inline-field-label">生效星期</span>
+                        <div id="scheduleDaysPicker" class="weekday-picker" role="group" aria-label="生效星期">
+                          <button type="button" class="day-chip" data-day="1" aria-pressed="true">一</button>
+                          <button type="button" class="day-chip" data-day="2" aria-pressed="true">二</button>
+                          <button type="button" class="day-chip" data-day="3" aria-pressed="true">三</button>
+                          <button type="button" class="day-chip" data-day="4" aria-pressed="true">四</button>
+                          <button type="button" class="day-chip" data-day="5" aria-pressed="true">五</button>
+                          <button type="button" class="day-chip" data-day="6" aria-pressed="true">六</button>
+                          <button type="button" class="day-chip" data-day="7" aria-pressed="true">日</button>
+                          <span class="weekday-presets">
+                            <button type="button" class="preset-chip" data-days-preset="all">每天</button>
+                            <button type="button" class="preset-chip" data-days-preset="workdays">工作日</button>
+                            <button type="button" class="preset-chip" data-days-preset="weekend">周末</button>
+                          </span>
+                        </div>
+                      </div>
+
+                      <label class="inline-toggle">
+                        <span class="inline-toggle-copy">
+                          <strong>按时自动开启</strong>
+                          <small>到点自动恢复</small>
+                        </span>
+                        <span class="switch-control">
+                          <input id="scheduleAutoStart" type="checkbox" />
+                          <span aria-hidden="true"></span>
+                        </span>
+                      </label>
                     </div>
                   </div>
-                  <div class="settings-card">
-                    <div class="setting-row field-row">
-                      <div class="setting-copy">
-                        <label for="name">规则名称</label>
-                        <small>便于在左侧快速识别</small>
+                </section>
+
+                <section class="settings-section" aria-labelledby="scopeTitle">
+                  <div class="settings-heading">
+                    <h2 id="scopeTitle">匹配范围</h2>
+                    <p>同时配置群与人员按“且”匹配；留空则不限</p>
+                  </div>
+                  <div class="settings-card compact-grid-card">
+                    <div class="grid-two">
+                      <div class="field-block">
+                        <div class="field-head">
+                          <label for="groupIds">指定群</label>
+                          <small>每行一个，留空不限群</small>
+                        </div>
+                        <div class="picker-bar">
+                          <input id="groupSearchInput" type="search" placeholder="输入群名搜索并填入稳定 ID…" autocomplete="off" />
+                          <button id="groupSearchBtn" class="picker-btn" type="button">搜索群</button>
+                        </div>
+                        <div id="groupSearchResults" class="picker-results" hidden></div>
+                        <textarea id="groupIds" rows="3" placeholder="name:项目群&#10;id:cidxxxxxxxx"></textarea>
+                        <details class="field-help">
+                          <summary>填写格式说明</summary>
+                          <small>支持 <code>name:群名</code>、<code>id:openConversationId</code> 或原始 ID；同名群请优先通过上方搜索添加稳定 ID。</small>
+                        </details>
                       </div>
-                      <input id="name" class="row-input" required maxlength="80" placeholder="例如：售后群自动答复" autocomplete="off" />
-                    </div>
-                    <div class="setting-row field-row">
-                      <div class="setting-copy">
-                        <label for="scheduleRange">每日运行时段</label>
-                        <small id="scheduleRangeHint">留空表示全天，支持跨午夜。</small>
+
+                      <div class="field-block">
+                        <div class="field-head">
+                          <label for="people">指定人</label>
+                          <small>已填群时可搜群成员</small>
+                        </div>
+                        <div class="picker-bar">
+                          <input id="personSearchInput" type="search" placeholder="输入姓名或昵称搜索（填群后留空可列成员）…" autocomplete="off" />
+                          <button id="personSearchBtn" class="picker-btn" type="button">搜索人员</button>
+                        </div>
+                        <div id="personSearchResults" class="picker-results" hidden></div>
+                        <textarea id="people" rows="3" placeholder="name:张三或昵称&#10;user:staffId&#10;open:openDingTalkId"></textarea>
+                        <details class="field-help">
+                          <summary>填写格式说明</summary>
+                          <small>支持 <code>name:</code>/<code>nick:</code> 和 <code>user:</code>/<code>open:</code>；存在歧义时请优先通过上方搜索添加稳定 ID。</small>
+                        </details>
                       </div>
-                      <input id="scheduleRange" class="row-input compact" type="text" value="8:00-22:00" placeholder="8:00-22:00" inputmode="numeric" autocomplete="off" aria-describedby="scheduleRangeHint" />
                     </div>
-                    <label class="setting-row toggle-row">
-                      <span class="setting-copy">
-                        <strong>按时自动开启</strong>
-                        <small>进入运行时段后自动恢复规则</small>
+
+                    <div class="grid-two scope-keywords-grid">
+                      <div class="field-block">
+                        <div class="field-head with-select">
+                          <label for="triggers">触发词</label>
+                          <select id="triggerMode" class="select-input compact-select" aria-label="触发词匹配方式">
+                            <option value="any">包含任一 (OR)</option>
+                            <option value="all">同时包含全部 (AND)</option>
+                            <option value="regex">正则表达式</option>
+                          </select>
+                        </div>
+                        <textarea id="triggers" rows="3" placeholder="价格&#10;报价"></textarea>
+                        <small id="triggerModeHint" class="field-note">消息包含任意一个触发词即可命中（不区分大小写）。</small>
+                      </div>
+
+                      <div class="field-block">
+                        <div class="field-head">
+                          <label for="excludeKeywords">排除词</label>
+                          <small>命中任一则跳过</small>
+                        </div>
+                        <textarea id="excludeKeywords" rows="3" placeholder="已报价&#10;不用回"></textarea>
+                        <small class="field-note">包含排除词时直接忽略，既不通知也不自动回复。</small>
+                      </div>
+                    </div>
+
+                    <label class="card-footer-toggle">
+                      <span class="setting-copy-inline">
+                        <strong>群聊中仅 @我 时触发</strong>
+                        <small>仅响应群里显式 @当前登录账号 的消息（单聊不受限）</small>
                       </span>
                       <span class="switch-control">
-                        <input id="scheduleAutoStart" type="checkbox" />
+                        <input id="onlyAtMe" type="checkbox" />
                         <span aria-hidden="true"></span>
                       </span>
                     </label>
                   </div>
                 </section>
 
-                <section class="settings-section" aria-labelledby="scopeTitle">
-                  <div class="settings-heading">
-                    <span class="section-icon gold" aria-hidden="true">2</span>
-                    <div>
-                      <h2 id="scopeTitle">匹配范围</h2>
-                      <p>确定哪些人、群和消息会命中这条规则。</p>
-                    </div>
-                  </div>
-                  <div class="settings-card">
-                    <div class="setting-row multiline-row">
-                      <div class="setting-copy">
-                        <label for="groupIds">指定群</label>
-                        <small>每行一个群，留空则不限制群</small>
-                      </div>
-                      <div class="control-stack">
-                        <textarea id="groupIds" rows="3" placeholder="name:项目群&#10;id:cidxxxxxxxx"></textarea>
-                        <details class="field-help">
-                          <summary>查看填写格式</summary>
-                          <small>支持 <code>name:群名</code>、<code>id:openConversationId</code> 或原始 ID；同名群请使用 ID。</small>
-                        </details>
-                      </div>
-                    </div>
-                    <div class="setting-row multiline-row">
-                      <div class="setting-copy">
-                        <label for="people">指定人</label>
-                        <small>可与指定群组合匹配</small>
-                      </div>
-                      <div class="control-stack">
-                        <textarea id="people" rows="3" placeholder="name:张三或昵称&#10;user:staffId&#10;open:openDingTalkId"></textarea>
-                        <details class="field-help">
-                          <summary>查看填写格式</summary>
-                          <small>支持 <code>name:</code>/<code>nick:</code> 和 <code>user:</code>/<code>open:</code>；存在歧义时请使用稳定 ID。</small>
-                        </details>
-                      </div>
-                    </div>
-                    <div class="setting-row multiline-row">
-                      <div class="setting-copy">
-                        <label for="triggers">触发词</label>
-                        <small>每行一个，留空匹配全部文本</small>
-                      </div>
-                      <div class="control-stack">
-                        <textarea id="triggers" rows="3" placeholder="价格&#10;报价"></textarea>
-                        <small>消息包含任意一个触发词即可命中。</small>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-
                 <section class="settings-section" aria-labelledby="replyTitle">
                   <div class="settings-heading">
-                    <span class="section-icon blue" aria-hidden="true">3</span>
-                    <div>
-                      <h2 id="replyTitle">回复内容</h2>
-                      <p>编辑自动发送的内容与发送节奏。</p>
-                    </div>
+                    <h2 id="replyTitle">回复内容与节奏</h2>
+                    <p>留空时仅记录日志并通知，不发送自动回复</p>
                   </div>
                   <div class="settings-card">
-                    <div class="setting-row multiline-row">
-                      <div class="setting-copy">
-                        <label for="replyText">自动回复</label>
-                        <small>留空时仅记录日志，不发送消息</small>
+                    <div class="reply-editor-area">
+                      <div class="field-head">
+                        <label for="replyText">自动回复内容</label>
+                        <small>用单独一行 <code>---</code> 分隔多条话术可随机轮换</small>
                       </div>
-                      <textarea id="replyText" rows="4" placeholder="您好，已收到消息，我们会尽快处理。"></textarea>
+                      <textarea id="replyText" rows="3" placeholder="您好 {sender}，已收到消息，我们会尽快处理。"></textarea>
+                      <div id="replyTemplateChips" class="template-chips" role="group" aria-label="快捷插入回复变量">
+                        <button type="button" class="template-chip" data-insert="{sender}">+ 发送人</button>
+                        <button type="button" class="template-chip" data-insert="{time}">+ 当前时间</button>
+                        <button type="button" class="template-chip" data-insert="{date}">+ 日期</button>
+                        <button type="button" class="template-chip" data-insert="{content}">+ 原消息</button>
+                        <button type="button" class="template-chip" data-insert="{rule}">+ 规则名</button>
+                        <button type="button" class="template-chip accent" data-insert="&#10;---&#10;">+ 随机候选分隔</button>
+                      </div>
                     </div>
                     <button id="openReplySettings" class="disclosure-row" type="button" aria-haspopup="dialog" aria-controls="replySettingsDialog">
-                      <span class="disclosure-symbol" aria-hidden="true">⏱</span>
                       <span class="disclosure-copy">
                         <strong>发送节奏</strong>
-                        <small>延迟回复与重复消息冷却</small>
+                        <small>延迟发送与重复消息冷却</small>
                       </span>
                       <span id="replySettingsSummary" class="disclosure-value">延迟 10 秒 · 冷却 3 分钟</span>
                       <span class="chevron" aria-hidden="true">›</span>
@@ -234,57 +315,72 @@
 
                 <section class="settings-section" aria-labelledby="deliveryTitle">
                   <div class="settings-heading">
-                    <span class="section-icon green" aria-hidden="true">4</span>
-                    <div>
-                      <h2 id="deliveryTitle">通知与发送</h2>
-                      <p>选择命中规则后的通知和消息表现。</p>
-                    </div>
+                    <h2 id="deliveryTitle">通知与发送选项</h2>
+                    <p>配置命中提醒渠道与消息呈现方式</p>
                   </div>
                   <div class="settings-card">
-                    <label class="setting-row toggle-row">
-                      <span class="setting-copy">
-                        <strong>Windows 弹窗通知</strong>
-                        <small>桌面显示规则命中提醒</small>
-                      </span>
-                      <span class="switch-control">
-                        <input id="windowsNotify" type="checkbox" checked />
-                        <span aria-hidden="true"></span>
-                      </span>
-                    </label>
-                    <label class="setting-row toggle-row">
-                      <span class="setting-copy">
-                        <strong>微信通知</strong>
-                        <small>通过已绑定的 ClawBot 接收提醒</small>
-                      </span>
-                      <span class="switch-control">
-                        <input id="wechatNotify" type="checkbox" />
-                        <span aria-hidden="true"></span>
-                      </span>
-                    </label>
-                    <label class="setting-row toggle-row">
-                      <span class="setting-copy">
-                        <strong>显示“通过 AI 发送”</strong>
-                        <small>在自动回复消息中保留 AI 标记</small>
-                      </span>
-                      <span class="switch-control">
-                        <input id="aiTag" type="checkbox" checked />
-                        <span aria-hidden="true"></span>
-                      </span>
-                    </label>
-                    <label class="setting-row toggle-row">
-                      <span class="setting-copy">
-                        <strong>群聊引用并 @消息人</strong>
-                        <small>回复原消息并提醒发送者</small>
-                      </span>
-                      <span class="switch-control">
-                        <input id="mentionSender" type="checkbox" />
-                        <span aria-hidden="true"></span>
-                      </span>
-                    </label>
+                    <div class="toggle-grid">
+                      <label class="toggle-cell">
+                        <span class="setting-copy">
+                          <strong>Windows 弹窗通知</strong>
+                          <small>桌面显示规则命中提醒</small>
+                        </span>
+                        <span class="row-control-group">
+                          <button id="testWindowsNotify" class="inline-action-btn" type="button">测试</button>
+                          <span class="switch-control">
+                            <input id="windowsNotify" type="checkbox" checked />
+                            <span aria-hidden="true"></span>
+                          </span>
+                        </span>
+                      </label>
+
+                      <label class="toggle-cell">
+                        <span class="setting-copy">
+                          <strong>微信通知</strong>
+                          <small>通过已绑定的 ClawBot 接收</small>
+                        </span>
+                        <span class="row-control-group">
+                          <button id="testWechatNotify" class="inline-action-btn" type="button">测试</button>
+                          <span class="switch-control">
+                            <input id="wechatNotify" type="checkbox" />
+                            <span aria-hidden="true"></span>
+                          </span>
+                        </span>
+                      </label>
+
+                      <label class="toggle-cell">
+                        <span class="setting-copy">
+                          <strong>显示“通过 AI 发送”</strong>
+                          <small>在自动回复消息中保留 AI 标记</small>
+                        </span>
+                        <span class="switch-control">
+                          <input id="aiTag" type="checkbox" checked />
+                          <span aria-hidden="true"></span>
+                        </span>
+                      </label>
+
+                      <label class="toggle-cell">
+                        <span class="setting-copy">
+                          <strong>群聊引用并 @消息人</strong>
+                          <small>回复原消息并提醒发送者</small>
+                        </span>
+                        <span class="switch-control">
+                          <input id="mentionSender" type="checkbox" />
+                          <span aria-hidden="true"></span>
+                        </span>
+                      </label>
+                    </div>
+                    <div id="wechatBindWarning" class="setting-callout" hidden>
+                      <span>微信通知尚未完成绑定，命中规则时将无法推送微信提醒。</span>
+                      <button id="openWechatFromRule" class="inline-action-btn accent" type="button">去绑定微信</button>
+                    </div>
                   </div>
                 </section>
 
-                <button id="deleteRule" class="delete-rule" type="button" hidden>删除此规则</button>
+                <div id="ruleFooterActions" class="rule-footer-actions" hidden>
+                  <button id="duplicateRule" class="secondary rule-footer-btn" type="button">复制此规则</button>
+                  <button id="deleteRule" class="delete-rule" type="button" hidden>删除此规则</button>
+                </div>
               </div>
             </div>
           </section>
@@ -292,20 +388,30 @@
           <section id="activityPane" class="detail-scroll activity-pane" role="tabpanel" aria-labelledby="activityTab" hidden>
             <div class="activity-content">
               <header class="activity-overview">
-                <span class="activity-orb" aria-hidden="true"><span></span></span>
-                <div>
-                  <span class="summary-label">运行活动</span>
-                  <h2>消息处理记录</h2>
-                  <p>这里会持续显示当前规则最近的命中、通知与回复情况。</p>
+                <div class="activity-overview-left">
+                  <span class="activity-orb" aria-hidden="true"></span>
+                  <div>
+                    <h2>运行活动与消息日志</h2>
+                    <p>实时记录当前规则的命中、通知与自动回复状态</p>
+                  </div>
                 </div>
                 <span id="logHint" class="activity-status">选择规则后查看</span>
               </header>
               <div class="activity-log-card">
                 <div class="log-toolbar">
                   <span><i aria-hidden="true"></i> 实时日志</span>
-                  <small>最多显示 100 条</small>
+                  <div class="log-toolbar-controls">
+                    <div id="logFilters" class="log-filter-group" role="group" aria-label="日志筛选">
+                      <button type="button" class="log-filter-btn active" data-log-filter="all">全部</button>
+                      <button type="button" class="log-filter-btn" data-log-filter="hit">命中与回复</button>
+                      <button type="button" class="log-filter-btn" data-log-filter="error">异常</button>
+                    </div>
+                    <button id="copyLogs" class="log-tool-btn" type="button">复制</button>
+                    <button id="clearLogs" class="log-tool-btn" type="button">清空</button>
+                    <small>最多 100 条</small>
+                  </div>
                 </div>
-                <pre id="logs" tabindex="0">选择规则后查看日志。</pre>
+                <div id="logs" class="log-viewer" tabindex="0">选择规则后查看日志。</div>
               </div>
             </div>
           </section>
@@ -331,6 +437,15 @@
           自动回复冷却（分钟）
           <input id="replyCooldownMinutes" type="number" min="0" max="1440" step="1" value="3" />
           <small>0 表示关闭；回复成功后，冷却期内不再自动回复。</small>
+        </label>
+        <label>
+          冷却作用范围
+          <select id="cooldownScope" class="select-input">
+            <option value="rule">按规则全局（全规则共享冷却）</option>
+            <option value="conversation">按群聊 / 会话（不同群独立冷却）</option>
+            <option value="sender">按发送人（不同发送人独立冷却）</option>
+          </select>
+          <small>监听多个群或多位成员时，可按会话或发送人独立计算冷却。</small>
         </label>
       </div>
       <div class="modal-actions">
@@ -365,6 +480,186 @@
       <div class="modal-actions">
         <button id="wechatLogout" class="danger" type="button" hidden>退出微信授权</button>
         <button id="dismissWechatModal" class="secondary" type="button">关闭</button>
+      </div>
+    </dialog>
+
+    <dialog id="appSettingsDialog" class="modal-card app-settings-dialog" aria-labelledby="appSettingsTitle">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">APP PREFERENCES</p>
+          <h2 id="appSettingsTitle">应用设置</h2>
+        </div>
+        <button id="closeAppSettings" class="icon-button modal-close" type="button" aria-label="关闭应用设置">×</button>
+      </div>
+      <div class="app-settings-list">
+        <label class="modal-toggle-row">
+          <span class="setting-copy">
+            <strong>关闭窗口时最小化到系统托盘</strong>
+            <small>关闭主窗口后保持规则在后台运行，可从托盘随时恢复</small>
+          </span>
+          <span class="switch-control">
+            <input id="settingMinimizeToTray" type="checkbox" checked />
+            <span aria-hidden="true"></span>
+          </span>
+        </label>
+        <label class="modal-toggle-row">
+          <span class="setting-copy">
+            <strong>Windows 开机自动启动</strong>
+            <small id="autostartHint">开机后自动启动本工具，搭配“按时自动开启”实现无人值守</small>
+          </span>
+          <span class="switch-control">
+            <input id="settingAutostart" type="checkbox" />
+            <span aria-hidden="true"></span>
+          </span>
+        </label>
+        <div class="modal-backup-box">
+          <div class="setting-copy">
+            <strong>规则配置备份与迁移</strong>
+            <small>仅包含规则配置，不含钉钉或微信授权令牌；导入时自动追加合并。</small>
+          </div>
+          <div class="modal-backup-actions">
+            <button id="exportRulesBtn" class="secondary compact-btn" type="button">导出规则 JSON</button>
+            <button id="importRulesBtn" class="secondary compact-btn" type="button">导入规则 JSON</button>
+            <input id="importRulesFile" type="file" accept=".json,application/json" hidden />
+          </div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="quitAppBtn" class="danger" type="button">退出应用</button>
+        <button id="dismissAppSettings" class="primary" type="button">完成</button>
+      </div>
+    </dialog>
+
+    <dialog id="helpGuideDialog" class="modal-card help-guide-dialog" aria-labelledby="helpGuideTitle">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">GETTING STARTED &amp; TROUBLESHOOTING</p>
+          <h2 id="helpGuideTitle">使用指南与故障兜底</h2>
+        </div>
+        <button id="closeHelpGuide" class="icon-button modal-close" type="button" aria-label="关闭使用指南">×</button>
+      </div>
+
+      <div id="helpGuideTabs" class="segmented-control guide-tabs" role="tablist" aria-label="帮助分类">
+        <button id="guideTabQuickstart" type="button" role="tab" aria-selected="true" data-guide-tab="quickstart">新手入门</button>
+        <button id="guideTabCli" type="button" role="tab" aria-selected="false" data-guide-tab="cli-access" tabindex="-1">企业 CLI 权限</button>
+        <button id="guideTabInstall" type="button" role="tab" aria-selected="false" data-guide-tab="manual-install" tabindex="-1">手动安装 DWS</button>
+      </div>
+
+      <div id="guidePanelQuickstart" class="guide-panel" role="tabpanel" aria-labelledby="guideTabQuickstart">
+        <ol class="guide-steps">
+          <li>
+            <strong>1. 安装钉钉命令行工具（DWS）</strong>
+            <p>本工具通过钉钉官方 DWS 监听个人消息，不保存你的账号密码。Windows 用户可直接点左下角“一键安装 DWS”；若因网络或安全软件安装失败，请切到“手动安装 DWS”按命令部署。</p>
+          </li>
+          <li>
+            <strong>2. 确认企业已开通「DWS CLI 管理」并扫码授权</strong>
+            <p>钉钉企业默认可能未开启 CLI 数据访问，需由企业管理员在后台开启（详情见“企业 CLI 权限”页）。开启后点击左下角“扫码授权”，授权完成会自动检测权限是否可用。</p>
+          </li>
+          <li>
+            <strong>3. 配置监听规则</strong>
+            <p>填写规则名称和每日时段；在“匹配范围”中可用<strong>搜索群 / 搜索人员</strong>直接填入稳定 ID，再按需设置触发词（支持任一/全部/正则）、排除词、仅 @我 与自动回复模板。</p>
+          </li>
+          <li>
+            <strong>4. 启动监听与通知</strong>
+            <p>保存后点击右上角“启动规则”。规则<strong>只会处理启动后的新消息</strong>，不会误回历史记录；需要手机提醒可在左下角绑定微信 ClawBot 通知。</p>
+          </li>
+        </ol>
+        <div class="guide-tip-box">
+          <strong>实用小贴士</strong>
+          <ul>
+            <li>自动回复留空时仅记录日志并触发桌面/微信通知，不会发出钉钉消息。</li>
+            <li>可在左上角“应用设置”中开启最小化到托盘、开机自启，以及规则 JSON 导入导出。</li>
+            <li>编辑配置时按 <code>Ctrl+S</code>（macOS 为 <code>⌘+S</code>）即可快捷保存；运行中的规则支持“保存并重启”。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div id="guidePanelCli" class="guide-panel" role="tabpanel" aria-labelledby="guideTabCli" hidden>
+        <div id="cliProbeCard" class="probe-card">
+          <div class="probe-card-head">
+            <div>
+              <strong>当前企业 CLI 权限检测</strong>
+              <span id="cliProbeBadge" class="status-pill neutral">待检测</span>
+            </div>
+            <button id="runCliProbeBtn" class="secondary compact-btn" type="button">立即检测权限</button>
+          </div>
+          <p id="cliProbeMessage" class="probe-message">完成 DWS 安装和扫码授权后，可提前检测当前企业是否已放开 CLI 访问权限。</p>
+          <p id="cliProbeDetail" class="probe-detail" hidden></p>
+        </div>
+
+        <div class="guide-section-box">
+          <strong>为什么必须开通企业 CLI 权限？</strong>
+          <p>钉钉官方 DWS 采用企业零信任管控。如果所在组织未开启“DWS CLI 管理”，或者当前账号不在白名单内，会出现 <code>CLI_ORG_NOT_AUTHORIZED</code> / 无权限报错，导致搜群、监听与自动回复均无法工作。</p>
+        </div>
+
+        <div class="guide-section-box">
+          <strong>给企业管理员：两种开通入口（任选其一）</strong>
+          <ol class="guide-sublist">
+            <li><strong>钉钉 OA 管理后台</strong>：进入 <strong>AI 安全</strong> → <strong>DWS CLI 管理</strong> → 打开组织总开关，并将成员加入可用范围。</li>
+            <li><strong>钉钉开发者后台</strong>（<code>open-dev.dingtalk.com</code>）：点击顶部 <strong>更多</strong> → <strong>基本信息</strong> → 左侧 <strong>CLI 设置</strong> → 开启「允许成员通过 CLI 访问个人数据」，确认群聊、通讯录、消息权限已放开。</li>
+          </ol>
+        </div>
+
+        <div class="guide-section-box">
+          <strong>普通员工如何申请？</strong>
+          <p>扫码授权页若提示组织未开通，可直接点击页面上的<strong>“立即申请”</strong>通知管理员审批。管理员同意后策略通常需要 <strong>约 5 分钟</strong> 同步生效，生效后再点击上方“立即检测权限”或重新扫码授权即可。</p>
+        </div>
+      </div>
+
+      <div id="guidePanelInstall" class="guide-panel" role="tabpanel" aria-labelledby="guideTabInstall" hidden>
+        <div id="manualInstallErrorBox" class="install-error-box" hidden>
+          <strong>上次一键安装未成功</strong>
+          <p id="manualInstallErrorText"></p>
+        </div>
+
+        <div class="probe-card">
+          <div class="probe-card-head">
+            <div>
+              <strong>DWS 检测状态</strong>
+              <span id="manualInstallBadge" class="status-pill neutral">检测中</span>
+            </div>
+            <button id="recheckDwsBtn" class="secondary compact-btn" type="button">重新检测 DWS</button>
+          </div>
+          <p id="manualInstallStatusText" class="probe-message">请任选下方一种方式手动安装完成后，点击“重新检测 DWS”。</p>
+        </div>
+
+        <div class="cmd-block">
+          <div class="cmd-block-head">
+            <strong>方式一：Windows PowerShell 官方脚本（推荐，免 Node.js）</strong>
+            <button class="inline-action-btn" type="button" data-copy-cmd="irm https://raw.githubusercontent.com/DingTalk-Real-AI/dingtalk-workspace-cli/main/scripts/install.ps1 | iex">复制命令</button>
+          </div>
+          <pre class="cmd-code">irm https://raw.githubusercontent.com/DingTalk-Real-AI/dingtalk-workspace-cli/main/scripts/install.ps1 | iex</pre>
+        </div>
+
+        <div class="cmd-block">
+          <div class="cmd-block-head">
+            <strong>方式二：通过 npm 国内镜像安装（GitHub 不通时首选）</strong>
+            <button class="inline-action-btn" type="button" data-copy-cmd="npm install -g dingtalk-workspace-cli --registry=https://registry.npmmirror.com">复制命令</button>
+          </div>
+          <pre class="cmd-code">npm install -g dingtalk-workspace-cli --registry=https://registry.npmmirror.com</pre>
+        </div>
+
+        <div class="cmd-block">
+          <div class="cmd-block-head">
+            <strong>方式三：macOS / Linux 终端官方脚本</strong>
+            <button class="inline-action-btn" type="button" data-copy-cmd="curl -fsSL https://raw.githubusercontent.com/DingTalk-Real-AI/dingtalk-workspace-cli/main/scripts/install.sh | bash">复制命令</button>
+          </div>
+          <pre class="cmd-code">curl -fsSL https://raw.githubusercontent.com/DingTalk-Real-AI/dingtalk-workspace-cli/main/scripts/install.sh | bash</pre>
+        </div>
+
+        <div class="guide-section-box">
+          <strong>方式四：离线手动放入托管目录（内网/代理兜底）</strong>
+          <p>可从 GitHub Releases（<code>DingTalk-Real-AI/dingtalk-workspace-cli</code>）下载对应系统压缩包，解压出 <code>dws.exe</code>（或 <code>dws</code>）后直接放进下方目录，或设置系统环境变量 <code>DWS_PATH</code> 指向可执行文件：</p>
+          <div class="managed-dir-row">
+            <code id="managedDwsDirValue" class="managed-dir-path">读取中…</code>
+            <button id="copyManagedDirBtn" class="inline-action-btn" type="button">复制路径</button>
+            <button id="openManagedDirBtn" class="inline-action-btn accent" type="button">打开目录</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="dismissHelpGuide" class="primary" type="button">我知道了</button>
       </div>
     </dialog>
 

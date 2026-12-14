@@ -69,12 +69,32 @@ pub struct LoginSession {
 
 pub struct Poller {
     stop: Arc<AtomicBool>,
+    alive: Arc<AtomicBool>,
 }
 
 impl Poller {
     pub fn stop(&self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.stop.store(true, Ordering::Release);
     }
+
+    pub fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::Acquire)
+    }
+}
+
+struct PollerAliveGuard(Arc<AtomicBool>);
+
+impl Drop for PollerAliveGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+struct PollSnapshot {
+    session_id: String,
+    qrcode: String,
+    poll_base_url: Url,
+    verify_code: Option<String>,
 }
 
 impl Drop for Poller {
@@ -160,7 +180,10 @@ struct TextItem {
     text: Option<String>,
 }
 
-pub fn start_login(data_dir: &Path, login: &mut Option<LoginSession>) -> Result<LoginView, String> {
+pub fn start_login(
+    data_dir: &Path,
+    login: &Mutex<Option<LoginSession>>,
+) -> Result<LoginView, String> {
     let stored = load_state(data_dir)?;
     let local_tokens: Vec<&str> = stored
         .credentials
@@ -205,16 +228,62 @@ pub fn start_login(data_dir: &Path, login: &mut Option<LoginSession>) -> Result<
         "waiting",
         "请使用微信扫描二维码并在手机上确认授权",
     );
-    *login = Some(session);
+    let mut guard = login.lock().map_err(|_| "微信登录状态锁已损坏")?;
+    *guard = Some(session);
     Ok(view)
 }
 
-pub fn poll_login(data_dir: &Path, login: &mut Option<LoginSession>) -> Result<LoginView, String> {
+pub fn poll_login(
+    data_dir: &Path,
+    login: &Mutex<Option<LoginSession>>,
+) -> Result<LoginView, String> {
+    let snapshot = {
+        let mut guard = login.lock().map_err(|_| "微信登录状态锁已损坏")?;
+        let Some(session) = guard.as_ref() else {
+            drop(guard);
+            let flags = state_flags(&load_state(data_dir)?);
+            return Ok(bare_view(flags, "idle", "当前没有进行中的微信授权", None));
+        };
+        if session.started_at.elapsed() >= QR_TTL {
+            let session_id = session.session_id.clone();
+            *guard = None;
+            drop(guard);
+            let flags = state_flags(&load_state(data_dir)?);
+            return Ok(bare_view(
+                flags,
+                "expired",
+                "二维码已过期，请重新生成",
+                Some(session_id),
+            ));
+        }
+        PollSnapshot {
+            session_id: session.session_id.clone(),
+            qrcode: session.qrcode.clone(),
+            poll_base_url: session.poll_base_url.clone(),
+            verify_code: session.verify_code.clone(),
+        }
+    };
+
+    let response = poll_qr_status(&snapshot)?;
+
+    let mut guard = login.lock().map_err(|_| "微信登录状态锁已损坏")?;
+    apply_poll_outcome(data_dir, &mut guard, &snapshot, response)
+}
+
+fn apply_poll_outcome(
+    data_dir: &Path,
+    login: &mut Option<LoginSession>,
+    snapshot: &PollSnapshot,
+    response: Option<QrStatusResponse>,
+) -> Result<LoginView, String> {
     let stored = load_state(data_dir)?;
     let flags = state_flags(&stored);
     let Some(session) = login.as_mut() else {
         return Ok(bare_view(flags, "idle", "当前没有进行中的微信授权", None));
     };
+    if session.session_id != snapshot.session_id {
+        return Ok(session_view(session, flags, "waiting", "等待扫码确认"));
+    }
     if session.started_at.elapsed() >= QR_TTL {
         let session_id = session.session_id.clone();
         *login = None;
@@ -226,22 +295,32 @@ pub fn poll_login(data_dir: &Path, login: &mut Option<LoginSession>) -> Result<L
         ));
     }
 
-    let response = match poll_qr_status(session)? {
-        Some(response) => response,
-        None => {
-            return Ok(session_view(
-                session,
-                flags,
-                "waiting",
-                "微信服务暂时不可用，正在等待重试",
-            ));
-        }
+    let verify_code_updated =
+        session.verify_code.is_some() && session.verify_code != snapshot.verify_code;
+    let Some(response) = response else {
+        return Ok(session_view(
+            session,
+            flags,
+            "waiting",
+            "微信服务暂时不可用，正在等待重试",
+        ));
     };
 
     match response.status.as_str() {
-        "wait" => Ok(session_view(session, flags, "waiting", "等待扫码确认")),
+        "wait" => Ok(session_view(
+            session,
+            flags,
+            "waiting",
+            if verify_code_updated {
+                "验证码已提交，正在验证"
+            } else {
+                "等待扫码确认"
+            },
+        )),
         "scaned" => {
-            session.verify_code = None;
+            if !verify_code_updated {
+                session.verify_code = None;
+            }
             Ok(session_view(
                 session,
                 flags,
@@ -250,7 +329,18 @@ pub fn poll_login(data_dir: &Path, login: &mut Option<LoginSession>) -> Result<L
             ))
         }
         "need_verifycode" => {
-            let was_rejected = session.verify_code.take().is_some();
+            if verify_code_updated {
+                return Ok(session_view(
+                    session,
+                    flags,
+                    "waiting",
+                    "验证码已提交，正在验证",
+                ));
+            }
+            let was_rejected = snapshot.verify_code.is_some();
+            if session.verify_code == snapshot.verify_code {
+                session.verify_code = None;
+            }
             Ok(session_view(
                 session,
                 flags,
@@ -320,18 +410,23 @@ pub fn poll_login(data_dir: &Path, login: &mut Option<LoginSession>) -> Result<L
 }
 
 pub fn submit_verify_code(
-    login: &mut Option<LoginSession>,
+    data_dir: &Path,
+    login: &Mutex<Option<LoginSession>>,
     code: &str,
 ) -> Result<LoginView, String> {
     let code = code.trim();
     if code.is_empty() || code.len() > 12 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err("验证码应为手机微信显示的数字".into());
     }
-    let session = login.as_mut().ok_or("当前没有进行中的微信授权")?;
+    let flags = load_state(data_dir)
+        .map(|stored| state_flags(&stored))
+        .unwrap_or((false, false));
+    let mut guard = login.lock().map_err(|_| "微信登录状态锁已损坏")?;
+    let session = guard.as_mut().ok_or("当前没有进行中的微信授权")?;
     session.verify_code = Some(code.to_owned());
     Ok(session_view(
         session,
-        (false, false),
+        flags,
         "waiting",
         "验证码已提交，正在验证",
     ))
@@ -370,12 +465,17 @@ pub fn start_poller(data_dir: PathBuf) -> Result<Option<Poller>, String> {
     validate_base_url(&credentials.base_url)?;
 
     let stop = Arc::new(AtomicBool::new(false));
+    let alive = Arc::new(AtomicBool::new(true));
     let thread_stop = Arc::clone(&stop);
+    let thread_alive = Arc::clone(&alive);
     thread::Builder::new()
         .name("wechat-ilink-poller".into())
-        .spawn(move || poll_updates(data_dir, thread_stop))
+        .spawn(move || {
+            let _alive_guard = PollerAliveGuard(thread_alive);
+            poll_updates(data_dir, thread_stop);
+        })
         .map_err(|_| "无法启动微信消息监听线程")?;
-    Ok(Some(Poller { stop }))
+    Ok(Some(Poller { stop, alive }))
 }
 
 pub fn logout(data_dir: &Path) -> Result<(), String> {
@@ -491,15 +591,15 @@ fn finish_login(
     })
 }
 
-fn poll_qr_status(session: &LoginSession) -> Result<Option<QrStatusResponse>, String> {
-    let mut url = session
+fn poll_qr_status(snapshot: &PollSnapshot) -> Result<Option<QrStatusResponse>, String> {
+    let mut url = snapshot
         .poll_base_url
         .join("ilink/bot/get_qrcode_status")
         .map_err(|_| "无法构造微信授权请求地址")?;
     {
         let mut query = url.query_pairs_mut();
-        query.append_pair("qrcode", &session.qrcode);
-        if let Some(code) = session.verify_code.as_deref() {
+        query.append_pair("qrcode", &snapshot.qrcode);
+        if let Some(code) = snapshot.verify_code.as_deref() {
             query.append_pair("verify_code", code);
         }
     }
@@ -515,7 +615,7 @@ fn poll_qr_status(session: &LoginSession) -> Result<Option<QrStatusResponse>, St
 }
 
 fn poll_updates(data_dir: PathBuf, stop: Arc<AtomicBool>) {
-    while !stop.load(Ordering::Relaxed) {
+    while !stop.load(Ordering::Acquire) {
         let Ok(stored) = load_state(&data_dir) else {
             thread::sleep(Duration::from_secs(2));
             continue;
@@ -541,7 +641,7 @@ fn poll_updates(data_dir: PathBuf, stop: Arc<AtomicBool>) {
             UPDATE_TIMEOUT,
             "监听微信消息",
         );
-        if stop.load(Ordering::Relaxed) {
+        if stop.load(Ordering::Acquire) {
             return;
         }
         match response {
@@ -565,10 +665,18 @@ fn poll_updates(data_dir: PathBuf, stop: Arc<AtomicBool>) {
                     thread::sleep(Duration::from_secs(2));
                     continue;
                 }
+                let mut should_send_bind_ack = false;
                 let _ = mutate_state(&data_dir, |state| {
-                    apply_updates(state, &credentials, &response);
+                    should_send_bind_ack = apply_updates(state, &credentials, &response);
                     state.last_error = None;
                 });
+                if should_send_bind_ack {
+                    let _ = send_notification(
+                        &data_dir,
+                        "钉钉自动回复通知已绑定",
+                        "后续命中规则的钉钉消息将通过此会话提醒你。",
+                    );
+                }
             }
             Err(message) => {
                 let _ = mutate_state(&data_dir, |state| state.last_error = Some(message));
@@ -578,16 +686,17 @@ fn poll_updates(data_dir: PathBuf, stop: Arc<AtomicBool>) {
     }
 }
 
-fn apply_updates(state: &mut StoredState, polled: &Credentials, response: &UpdatesResponse) {
+fn apply_updates(state: &mut StoredState, polled: &Credentials, response: &UpdatesResponse) -> bool {
     let Some(current) = state.credentials.as_ref() else {
-        return;
+        return false;
     };
     if current.bot_id != polled.bot_id || current.token != polled.token {
-        return;
+        return false;
     }
     if let Some(cursor) = response.get_updates_buf.as_deref() {
         state.get_updates_buf = cursor.to_owned();
     }
+    let mut should_ack_bind = false;
     for message in &response.msgs {
         let Some(from) = message.from_user_id.as_deref() else {
             continue;
@@ -595,11 +704,12 @@ fn apply_updates(state: &mut StoredState, polled: &Credentials, response: &Updat
         if from != current.scanner_user_id {
             continue;
         }
+        let is_bind_command = message_text(message).trim() == BIND_TEXT;
         let already_bound = state
             .context
             .as_ref()
             .is_some_and(|context| context.user_id == from);
-        if !already_bound && message_text(message).trim() != BIND_TEXT {
+        if !already_bound && !is_bind_command {
             continue;
         }
         let Some(context_token) = message
@@ -613,7 +723,11 @@ fn apply_updates(state: &mut StoredState, polled: &Credentials, response: &Updat
             user_id: from.to_owned(),
             context_token: context_token.to_owned(),
         });
+        if is_bind_command {
+            should_ack_bind = true;
+        }
     }
+    should_ack_bind
 }
 
 fn message_text(message: &InboundMessage) -> String {
@@ -689,7 +803,7 @@ fn api_code(ret: Option<i64>, errcode: Option<i64>) -> i64 {
 fn base_info() -> serde_json::Value {
     json!({
         "channel_version": CHANNEL_VERSION,
-        "bot_agent": concat!("DingTalkCursor/", env!("CARGO_PKG_VERSION"))
+        "bot_agent": concat!("DingTalkAutoReply/", env!("CARGO_PKG_VERSION"))
     })
 }
 
@@ -701,7 +815,7 @@ fn http_client() -> Result<&'static Client, String> {
         .connect_timeout(Duration::from_secs(10))
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent(concat!("DingTalkCursor/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("DingTalkAutoReply/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|_| "无法初始化微信网络客户端")?;
     let _ = HTTP.set(client);
@@ -828,6 +942,7 @@ fn save_state_unlocked(data_dir: &Path, state: &StoredState) -> Result<(), Strin
     file.write_all(&bytes)
         .and_then(|()| file.sync_all())
         .map_err(|_| "无法保存微信授权数据")?;
+    drop(file);
 
     if backup.exists() {
         fs::remove_file(&backup).map_err(|_| "无法更新微信授权数据")?;
@@ -894,7 +1009,7 @@ mod tests {
             }],
             context_token: Some("context".into()),
         };
-        apply_updates(
+        let ack = apply_updates(
             &mut state,
             &credentials,
             &UpdatesResponse {
@@ -902,8 +1017,9 @@ mod tests {
                 ..UpdatesResponse::default()
             },
         );
+        assert!(!ack);
         assert!(state.context.is_none());
-        apply_updates(
+        let ack = apply_updates(
             &mut state,
             &credentials,
             &UpdatesResponse {
@@ -911,6 +1027,113 @@ mod tests {
                 ..UpdatesResponse::default()
             },
         );
+        assert!(ack);
         assert_eq!(state.context.as_ref().unwrap().user_id, "scanner");
+
+        let non_bind = InboundMessage {
+            from_user_id: Some("scanner".into()),
+            item_list: vec![MessageItem {
+                r#type: Some(1),
+                text_item: Some(TextItem {
+                    text: Some("普通消息".into()),
+                }),
+            }],
+            context_token: Some("context-2".into()),
+        };
+        let ack = apply_updates(
+            &mut state,
+            &credentials,
+            &UpdatesResponse {
+                msgs: vec![non_bind],
+                ..UpdatesResponse::default()
+            },
+        );
+        assert!(!ack);
+        assert_eq!(state.context.as_ref().unwrap().context_token, "context-2");
+    }
+
+    #[test]
+    fn poll_outcome_preserves_verify_code_submitted_during_inflight_poll() {
+        let data_dir = std::env::temp_dir().join(format!("wechat-poll-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&data_dir).unwrap();
+        let base_url = validate_base_url(FIXED_BASE_URL).unwrap();
+        let session = LoginSession {
+            session_id: "sess-1".into(),
+            qrcode: "qr-1".into(),
+            qr: QrView {
+                size: 1,
+                dark: vec![true],
+            },
+            poll_base_url: base_url.clone(),
+            verify_code: Some("123456".into()),
+            started_at: Instant::now(),
+        };
+        let mut login = Some(session);
+        let stale_snapshot = PollSnapshot {
+            session_id: "sess-1".into(),
+            qrcode: "qr-1".into(),
+            poll_base_url: base_url.clone(),
+            verify_code: None,
+        };
+
+        // An older poll (without verify_code) returning need_verifycode must not wipe the newly submitted code.
+        let view = apply_poll_outcome(
+            &data_dir,
+            &mut login,
+            &stale_snapshot,
+            Some(QrStatusResponse {
+                status: "need_verifycode".into(),
+                ..QrStatusResponse::default()
+            }),
+        )
+        .unwrap();
+        assert_eq!(view.status, "waiting");
+        assert_eq!(
+            login.as_ref().unwrap().verify_code.as_deref(),
+            Some("123456")
+        );
+
+        // A poll that actually sent verify_code=123456 and got need_verifycode clears the rejected code.
+        let matching_snapshot = PollSnapshot {
+            session_id: "sess-1".into(),
+            qrcode: "qr-1".into(),
+            poll_base_url: base_url.clone(),
+            verify_code: Some("123456".into()),
+        };
+        let view = apply_poll_outcome(
+            &data_dir,
+            &mut login,
+            &matching_snapshot,
+            Some(QrStatusResponse {
+                status: "need_verifycode".into(),
+                ..QrStatusResponse::default()
+            }),
+        )
+        .unwrap();
+        assert_eq!(view.status, "verify");
+        assert!(view.message.contains("不正确"));
+        assert!(login.as_ref().unwrap().verify_code.is_none());
+
+        // An expired response for an older session must not clobber a newer login session.
+        let replaced_snapshot = PollSnapshot {
+            session_id: "sess-old".into(),
+            qrcode: "qr-old".into(),
+            poll_base_url: base_url,
+            verify_code: None,
+        };
+        let view = apply_poll_outcome(
+            &data_dir,
+            &mut login,
+            &replaced_snapshot,
+            Some(QrStatusResponse {
+                status: "expired".into(),
+                ..QrStatusResponse::default()
+            }),
+        )
+        .unwrap();
+        assert_eq!(view.status, "waiting");
+        assert_eq!(login.as_ref().unwrap().session_id, "sess-1");
+
+        let _ = fs::remove_dir_all(data_dir);
     }
 }
