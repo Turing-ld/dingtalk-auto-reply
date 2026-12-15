@@ -35,6 +35,7 @@ let updateState = {
 let updateBannerDismissed = false;
 let updateCheckBusy = false;
 let toastTimer;
+let toastHideTimer;
 let latestLogLines = [];
 let logFilter = "all";
 let appSettings = {
@@ -49,6 +50,7 @@ let wechatLoginTimer;
 let wechatLoginBusy = false;
 let wechatLoginGeneration = 0;
 let allowWindowClose = false;
+let replyTextSelectionReady = false;
 
 function errorMessage(error) {
   if (typeof error === "string") return error;
@@ -56,13 +58,86 @@ function errorMessage(error) {
   return String(error);
 }
 
+function supportsPopover(node) {
+  return Boolean(node && typeof node.showPopover === "function" && typeof node.hidePopover === "function");
+}
+
+function mountToastFallback(node) {
+  const dialogs = [...document.querySelectorAll("dialog[open]")];
+  const target = dialogs.length ? dialogs[dialogs.length - 1] : document.body;
+  if (node.parentElement !== target) {
+    target.append(node);
+  }
+}
+
+function promoteToastLayer(node = $("#toast")) {
+  if (!node) return;
+  if (supportsPopover(node)) {
+    try {
+      if (node.matches(":popover-open")) {
+        node.hidePopover();
+      }
+      node.showPopover();
+      return;
+    } catch (error) {
+      console.warn("提升提示层失败", error);
+    }
+  }
+  mountToastFallback(node);
+}
+
+function hideToastLayer(node = $("#toast")) {
+  if (!node) return;
+  if (supportsPopover(node)) {
+    try {
+      if (node.matches(":popover-open")) {
+        node.hidePopover();
+      }
+    } catch (error) {
+      console.warn("隐藏提示层失败", error);
+    }
+  }
+}
+
+function showModalDialog(dialog) {
+  if (!dialog || dialog.open) return;
+  dialog.showModal();
+  const toastNode = $("#toast");
+  if (toastNode?.classList.contains("show")) {
+    promoteToastLayer(toastNode);
+  }
+}
+
+function bindDialogBackdropClose(dialog, onClose) {
+  dialog.addEventListener("click", (event) => {
+    if (event.target !== dialog) return;
+    const bounds = dialog.getBoundingClientRect();
+    const outside = event.clientX < bounds.left || event.clientX > bounds.right
+      || event.clientY < bounds.top || event.clientY > bounds.bottom;
+    if (outside) onClose();
+  });
+}
+
 function toast(message, error = false) {
   const node = $("#toast");
-  node.textContent = String(message);
-  node.className = error ? "show error" : "show";
+  const wasShown = node.classList.contains("show");
   clearTimeout(toastTimer);
+  clearTimeout(toastHideTimer);
+  promoteToastLayer(node);
+  node.textContent = String(message);
+  node.classList.toggle("error", Boolean(error));
+  if (!wasShown) {
+    void node.offsetWidth;
+  }
+  node.classList.add("show");
   toastTimer = setTimeout(() => {
-    node.className = "";
+    node.classList.remove("show");
+    toastHideTimer = setTimeout(() => {
+      if (!node.classList.contains("show")) {
+        node.classList.remove("error");
+        hideToastLayer(node);
+      }
+    }, 180);
   }, 3200);
 }
 
@@ -198,7 +273,7 @@ function startWechatLoginPolling() {
 async function openWechatModal() {
   const dialog = $("#wechatModal");
   const generation = ++wechatLoginGeneration;
-  if (!dialog.open) dialog.showModal();
+  showModalDialog(dialog);
   $("#closeWechatModal").focus();
   if (wechatState.authenticated) {
     renderWechatLogin(wechatState);
@@ -228,7 +303,7 @@ function closeWechatModal() {
 
 function openReplySettings() {
   const dialog = $("#replySettingsDialog");
-  if (!dialog.open) dialog.showModal();
+  showModalDialog(dialog);
   $("#replyDelaySeconds").focus();
 }
 
@@ -297,7 +372,7 @@ function openUpdateModal() {
   $("#downloadUpdateBtn").hidden = !updateState.downloadUrl;
   $("#copyUpdateUrlBtn").hidden = !updateState.downloadUrl;
   const dialog = $("#updateModal");
-  if (!dialog.open) dialog.showModal();
+  showModalDialog(dialog);
   $("#closeUpdateModal").focus();
 }
 
@@ -361,7 +436,7 @@ function openAppSettings() {
   const dialog = $("#appSettingsDialog");
   refreshAppSettings();
   renderUpdateUi();
-  if (!dialog.open) dialog.showModal();
+  showModalDialog(dialog);
   $("#closeAppSettings").focus();
 }
 
@@ -591,6 +666,100 @@ function cooldownScopeLabel(scope) {
   return "全局";
 }
 
+function isReplyDividerLine(line) {
+  let weight = 0;
+  let hasEmDash = false;
+  for (const ch of line) {
+    if (/\s/.test(ch) || ch === "\u200B" || ch === "\u200C" || ch === "\u200D" || ch === "\uFEFF") {
+      continue;
+    }
+    if (ch === "-" || ch === "\uFF0D" || ch === "\u2010" || ch === "\u2011" || ch === "\u2012" || ch === "\u2013") {
+      weight += 1;
+    } else if (ch === "\u2014" || ch === "\u2015" || ch === "\u2500") {
+      weight += 2;
+      hasEmDash = true;
+    } else {
+      return false;
+    }
+  }
+  return weight >= 3 || hasEmDash;
+}
+
+function splitInlineReplyLine(line) {
+  const urlRe = /https?:\/\/[^\s\x00-\x1f\u0080-\uFFFF]+/g;
+  const urls = [];
+  for (const m of line.matchAll(urlRe)) {
+    urls.push([m.index, m.index + m[0].length]);
+  }
+  const sepRe = /(?:[-\uFF0D]{3,}|(?:\u2014[-\uFF0D]|[-\uFF0D]\u2014)[-\uFF0D\u2014]*)/g;
+  const parts = [];
+  let last = 0;
+  let found = false;
+  for (const m of line.matchAll(sepRe)) {
+    const start = m.index;
+    const end = start + m[0].length;
+    if (urls.some(([s, e]) => start >= s && end <= e)) continue;
+    parts.push(line.slice(last, start));
+    last = end;
+    found = true;
+  }
+  if (!found) return null;
+  parts.push(line.slice(last));
+  return parts;
+}
+
+function splitReplyVariants(template) {
+  const normalized = String(template || "").replace(/\r\n?/g, "\n");
+  const variants = [];
+  let current = [];
+  const flush = () => {
+    const candidate = current.join("\n").trim();
+    if (candidate) variants.push(candidate);
+    current = [];
+  };
+  for (const line of normalized.split("\n")) {
+    if (isReplyDividerLine(line)) {
+      flush();
+    } else {
+      const parts = splitInlineReplyLine(line);
+      if (parts) {
+        const lastIdx = parts.length - 1;
+        for (let idx = 0; idx < parts.length; idx += 1) {
+          const piece = parts[idx].trim();
+          if (idx < lastIdx) {
+            if (piece) current.push(piece);
+            flush();
+          } else if (piece) {
+            current.push(piece);
+          }
+        }
+      } else {
+        current.push(line);
+      }
+    }
+  }
+  flush();
+  return variants;
+}
+
+function updateReplyVariantsHint() {
+  const hint = $("#replyVariantsHint");
+  const raw = $("#replyText").value;
+  const variants = splitReplyVariants(raw);
+  hint.className = "";
+  if (raw.trim() && variants.length === 0) {
+    hint.textContent = "当前仅包含分隔符，请补充至少一条有效话术";
+    hint.className = "hint-warn";
+  } else if (variants.length >= 2) {
+    hint.textContent = `已分隔为 ${variants.length} 条随机轮换话术`;
+    hint.className = "hint-accent";
+  } else {
+    const code = document.createElement("code");
+    code.textContent = "---";
+    hint.replaceChildren("用单独一行 ", code, " 分隔多条话术可随机轮换");
+  }
+}
+
 function updateRuleSummary() {
   const targetCount = splitLines($("#groupIds").value).length + splitLines($("#people").value).length;
   const triggerCount = splitLines($("#triggers").value).length;
@@ -608,6 +777,7 @@ function updateRuleSummary() {
   const timeText = schedule ? schedule.replace(/\s*-\s*/, "–") : "全天";
   $("#summarySchedule").textContent = daysLabel ? `${daysLabel} ${timeText}` : timeText;
   $("#replySettingsSummary").textContent = `${delay ? `延迟 ${delay} 秒` : "立即回复"} · ${cooldown ? `冷却 ${cooldown} 分钟（${cooldownScopeLabel(scope)}）` : "不冷却"}`;
+  updateReplyVariantsHint();
 }
 
 function setWorkspaceView(view) {
@@ -669,6 +839,7 @@ function setStatus(rule) {
 
 function resetForm() {
   selectedRuleId = null;
+  replyTextSelectionReady = false;
   form.reset();
   clearSearchPickers();
   $("#triggerMode").value = "any";
@@ -701,6 +872,7 @@ function resetForm() {
 
 function loadRule(rule) {
   selectedRuleId = rule.id;
+  replyTextSelectionReady = false;
   clearSearchPickers();
   $("#ruleId").value = rule.id;
   $("#name").value = rule.name;
@@ -885,7 +1057,7 @@ function openHelpGuide(tabName = "quickstart", { installError = null } = {}) {
   renderHelpGuideState();
   setHelpGuideTab(tabName);
   const dialog = $("#helpGuideDialog");
-  if (!dialog.open) dialog.showModal();
+  showModalDialog(dialog);
   $("#closeHelpGuide").focus();
 }
 
@@ -1215,6 +1387,12 @@ form.addEventListener("submit", async (event) => {
     toast("每日开启结束时间格式应为 8:00-22:00，小时范围为 0-23", true);
     return;
   }
+  const replyText = $("#replyText").value.trim();
+  if (replyText && splitReplyVariants(replyText).length === 0) {
+    toast("自动回复内容不能只包含分隔符，留空表示仅提醒不回复", true);
+    $("#replyText").focus();
+    return;
+  }
 
   const runningNow = Boolean(selectedRule()?.running);
   const input = {
@@ -1226,7 +1404,7 @@ form.addEventListener("submit", async (event) => {
     triggerMode: $("#triggerMode").value || "any",
     excludeKeywords: splitLines($("#excludeKeywords").value),
     onlyAtMe: $("#onlyAtMe").checked,
-    replyText: $("#replyText").value.trim(),
+    replyText,
     replyDelaySeconds: Number($("#replyDelaySeconds").value || 0),
     replyCooldownMinutes: Number($("#replyCooldownMinutes").value || 0),
     cooldownScope: $("#cooldownScope").value || "rule",
@@ -1380,30 +1558,52 @@ $("#scheduleDaysPicker").addEventListener("click", (event) => {
     updateRuleSummary();
   }
 });
+for (const evt of ["focus", "pointerdown", "keyup", "select", "input"]) {
+  $("#replyText").addEventListener(evt, () => {
+    replyTextSelectionReady = true;
+  });
+}
+
 $("#replyTemplateChips").addEventListener("click", (event) => {
-  const chip = event.target.closest("button[data-insert]");
+  const chip = event.target.closest("button[data-insert], button[data-insert-separator]");
   if (!chip) return;
-  const token = chip.dataset.insert || "";
   const textarea = $("#replyText");
-  const start = textarea.selectionStart ?? textarea.value.length;
-  const end = textarea.selectionEnd ?? textarea.value.length;
-  textarea.value = `${textarea.value.slice(0, start)}${token}${textarea.value.slice(end)}`;
-  const caret = start + token.length;
+  const value = textarea.value;
+  const start = replyTextSelectionReady ? (textarea.selectionStart ?? value.length) : value.length;
+  const end = replyTextSelectionReady ? (textarea.selectionEnd ?? value.length) : value.length;
+  const before = value.slice(0, start);
+  const after = value.slice(end);
+  let nextValue;
+  let caret;
+
+  if (chip.dataset.insertSeparator) {
+    if (!before.trim() && !after.trim()) {
+      nextValue = "\n---\n";
+      caret = 0;
+    } else {
+      const prefix = before.length === 0 || before.endsWith("\n") ? "" : "\n";
+      const suffix = after.startsWith("\n") ? "" : "\n";
+      const insertion = `${prefix}---${suffix}`;
+      nextValue = `${before}${insertion}${after}`;
+      caret = start + prefix.length + 3 + 1;
+    }
+  } else {
+    const token = chip.dataset.insert || "";
+    nextValue = `${before}${token}${after}`;
+    caret = start + token.length;
+  }
+
+  textarea.value = nextValue;
   textarea.focus();
   textarea.setSelectionRange(caret, caret);
+  replyTextSelectionReady = true;
   markFormDirty();
   updateRuleSummary();
 });
 $("#replySettingsDialog").addEventListener("close", () => {
   $("#openReplySettings").focus();
 });
-$("#replySettingsDialog").addEventListener("click", (event) => {
-  const dialog = $("#replySettingsDialog");
-  const bounds = dialog.getBoundingClientRect();
-  const outside = event.clientX < bounds.left || event.clientX > bounds.right
-    || event.clientY < bounds.top || event.clientY > bounds.bottom;
-  if (outside) closeReplySettings();
-});
+bindDialogBackdropClose($("#replySettingsDialog"), closeReplySettings);
 
 $("#groupSearchBtn").addEventListener("click", runGroupSearch);
 $("#groupSearchInput").addEventListener("keydown", (event) => {
@@ -1488,13 +1688,7 @@ $("#clearLogs").addEventListener("click", async () => {
 $("#openAppSettings").addEventListener("click", openAppSettings);
 $("#closeAppSettings").addEventListener("click", closeAppSettings);
 $("#dismissAppSettings").addEventListener("click", closeAppSettings);
-$("#appSettingsDialog").addEventListener("click", (event) => {
-  const dialog = $("#appSettingsDialog");
-  const bounds = dialog.getBoundingClientRect();
-  const outside = event.clientX < bounds.left || event.clientX > bounds.right
-    || event.clientY < bounds.top || event.clientY > bounds.bottom;
-  if (outside) closeAppSettings();
-});
+bindDialogBackdropClose($("#appSettingsDialog"), closeAppSettings);
 $("#appSettingsDialog").addEventListener("close", () => {
   $("#openAppSettings").focus();
 });
@@ -1599,13 +1793,7 @@ $("#copyUpdateUrlBtn").addEventListener("click", () => {
     copyText(updateState.downloadUrl, "下载链接已复制");
   }
 });
-$("#updateModal").addEventListener("click", (event) => {
-  const dialog = $("#updateModal");
-  const bounds = dialog.getBoundingClientRect();
-  const outside = event.clientX < bounds.left || event.clientX > bounds.right
-    || event.clientY < bounds.top || event.clientY > bounds.bottom;
-  if (outside) closeUpdateModal();
-});
+bindDialogBackdropClose($("#updateModal"), closeUpdateModal);
 
 $("#openHelpGuide").addEventListener("click", () => openHelpGuide("quickstart"));
 $("#openDwsHelpLink").addEventListener("click", () => {
@@ -1613,13 +1801,7 @@ $("#openDwsHelpLink").addEventListener("click", () => {
 });
 $("#closeHelpGuide").addEventListener("click", closeHelpGuide);
 $("#dismissHelpGuide").addEventListener("click", closeHelpGuide);
-$("#helpGuideDialog").addEventListener("click", (event) => {
-  const dialog = $("#helpGuideDialog");
-  const bounds = dialog.getBoundingClientRect();
-  const outside = event.clientX < bounds.left || event.clientX > bounds.right
-    || event.clientY < bounds.top || event.clientY > bounds.bottom;
-  if (outside) closeHelpGuide();
-});
+bindDialogBackdropClose($("#helpGuideDialog"), closeHelpGuide);
 $("#helpGuideDialog").addEventListener("close", () => {
   $("#openHelpGuide").focus();
 });
@@ -1750,18 +1932,21 @@ $("#wechatAuth").addEventListener("click", () => {
 $("#closeWechatModal").addEventListener("click", closeWechatModal);
 $("#dismissWechatModal").addEventListener("click", closeWechatModal);
 $("#wechatLogout").addEventListener("click", logoutWechat);
-$("#wechatModal").addEventListener("click", (event) => {
-  const dialog = $("#wechatModal");
-  const bounds = dialog.getBoundingClientRect();
-  const outside = event.clientX < bounds.left || event.clientX > bounds.right
-    || event.clientY < bounds.top || event.clientY > bounds.bottom;
-  if (outside) closeWechatModal();
-});
+bindDialogBackdropClose($("#wechatModal"), closeWechatModal);
 $("#wechatModal").addEventListener("close", () => {
   wechatLoginGeneration += 1;
   stopWechatLoginPolling();
   $("#wechatAuth").focus();
 });
+
+for (const dialog of document.querySelectorAll("dialog")) {
+  dialog.addEventListener("close", () => {
+    const toastNode = $("#toast");
+    if (toastNode && toastNode.parentElement === dialog) {
+      mountToastFallback(toastNode);
+    }
+  });
+}
 
 window.addEventListener("beforeunload", (event) => {
   if (!formDirty || allowWindowClose) return;

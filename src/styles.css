@@ -628,6 +628,16 @@ h1, h2, p { margin: 0; }
   font-size: 11px;
 }
 
+.field-head small.hint-accent {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.field-head small.hint-warn {
+  color: var(--yellow);
+  font-weight: 600;
+}
+
 .field-note {
   color: var(--muted);
   font-size: 11px;
@@ -1551,13 +1561,19 @@ code {
 /* Toast */
 #toast {
   position: fixed;
+  inset: auto;
   left: 50%;
   bottom: 18px;
-  z-index: 30;
+  z-index: 9999;
+  width: max-content;
+  height: auto;
   max-width: min(400px, calc(100vw - 40px));
+  margin: 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
   padding: 9px 15px;
   border: 1px solid rgba(255, 255, 255, .1);
-  border-radius: 999px;
+  border-radius: 20px;
   background: rgba(22, 27, 36, .92);
   box-shadow: 0 8px 24px rgba(15, 23, 42, .22);
   color: #fff;
@@ -1570,6 +1586,7 @@ code {
   transition: opacity 150ms ease, transform 150ms ease;
 }
 
+#toast::backdrop { display: none; }
 #toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
 #toast.error { background: rgba(185, 28, 28, .94); }
 

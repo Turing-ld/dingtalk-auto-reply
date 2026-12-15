@@ -303,7 +303,7 @@
                     <div class="reply-editor-area">
                       <div class="field-head">
                         <label for="replyText">自动回复内容</label>
-                        <small>用单独一行 <code>---</code> 分隔多条话术可随机轮换</small>
+                        <small id="replyVariantsHint">用单独一行 <code>---</code> 分隔多条话术可随机轮换</small>
                       </div>
                       <textarea id="replyText" rows="3" placeholder="您好 {sender}，已收到消息，我们会尽快处理。"></textarea>
                       <div id="replyTemplateChips" class="template-chips" role="group" aria-label="快捷插入回复变量">
@@ -312,7 +312,7 @@
                         <button type="button" class="template-chip" data-insert="{date}">+ 日期</button>
                         <button type="button" class="template-chip" data-insert="{content}">+ 原消息</button>
                         <button type="button" class="template-chip" data-insert="{rule}">+ 规则名</button>
-                        <button type="button" class="template-chip accent" data-insert="&#10;---&#10;">+ 随机候选分隔</button>
+                        <button type="button" class="template-chip accent" data-insert-separator="true">+ 随机候选分隔</button>
                       </div>
                     </div>
                     <button id="openReplySettings" class="disclosure-row" type="button" aria-haspopup="dialog" aria-controls="replySettingsDialog">
@@ -708,7 +708,7 @@
       </div>
     </dialog>
 
-    <div id="toast" role="status" aria-live="polite"></div>
+    <div id="toast" role="status" aria-live="polite" popover="manual"></div>
     <script src="app.js"></script>
   </body>
 </html>

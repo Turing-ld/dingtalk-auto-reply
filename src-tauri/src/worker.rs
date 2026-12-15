@@ -21,8 +21,8 @@ use uuid::Uuid;
 use crate::{
     config::{
         CooldownScope, RuleConfig, TriggerMode, append_log, compile_rule_regexes,
-        configured_group_id, load_config, parse_group, parse_person, preview, reply_in_cooldown,
-        rule_in_schedule_now,
+        configured_group_id, load_config, parse_group, parse_person, preview,
+        reply_cooldown_remaining, reply_in_cooldown, rule_in_schedule_now, split_reply_variants,
     },
     dws::{
         DwsRuntime, PersonSearchItem, choose_group_person_targets, dws_authenticated, dws_command,
@@ -682,33 +682,64 @@ fn rule_matches(rule: &RuleConfig, source: &EventSource, event: &MessageEvent) -
     rule_matches_with_context(rule, source, event, &SelfIdentity::default(), &compiled)
 }
 
+struct InFlightReply {
+    conversation_id: String,
+    cooldown_key: String,
+    reply_text: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CooldownSkipReason {
+    Active(Duration),
+    InFlight,
+    Pending,
+}
+
+fn cooldown_remaining_secs(remaining: Duration) -> u64 {
+    remaining
+        .as_secs()
+        .saturating_add(u64::from(remaining.subsec_nanos() > 0))
+        .max(1)
+}
+
+fn check_enqueue_cooldown(
+    scope_key: &str,
+    cooldown_minutes: u64,
+    delay_seconds: u64,
+    now: Instant,
+    last_replies_by_scope: &HashMap<String, Instant>,
+    in_flight_scope: Option<&str>,
+    latest_pending_due: Option<Instant>,
+) -> Option<CooldownSkipReason> {
+    if cooldown_minutes == 0 {
+        return None;
+    }
+    if let Some(remaining) = reply_cooldown_remaining(
+        last_replies_by_scope.get(scope_key).copied(),
+        cooldown_minutes,
+        now,
+    ) {
+        return Some(CooldownSkipReason::Active(remaining));
+    }
+    let cooldown = Duration::from_secs(cooldown_minutes.saturating_mul(60));
+    let new_due = now + Duration::from_secs(delay_seconds);
+    if in_flight_scope == Some(scope_key) && new_due < now + cooldown {
+        return Some(CooldownSkipReason::InFlight);
+    }
+    if let Some(pending_due) = latest_pending_due
+        && new_due < pending_due + cooldown
+    {
+        return Some(CooldownSkipReason::Pending);
+    }
+    None
+}
+
 fn cooldown_scope_key(scope: CooldownScope, event: &MessageEvent) -> String {
     match scope {
         CooldownScope::Rule => "__rule__".to_owned(),
-        CooldownScope::Conversation => event.conversation_id.clone(),
-        CooldownScope::Sender => event.sender_open_dingtalk_id.clone(),
+        CooldownScope::Conversation => event.conversation_id.trim().to_owned(),
+        CooldownScope::Sender => event.sender_open_dingtalk_id.trim().to_owned(),
     }
-}
-
-fn split_reply_variants(template: &str) -> Vec<String> {
-    let mut variants = Vec::new();
-    let mut current: Vec<&str> = Vec::new();
-    for line in template.lines() {
-        if line.trim() == "---" {
-            let candidate = current.join("\n").trim().to_owned();
-            if !candidate.is_empty() {
-                variants.push(candidate);
-            }
-            current.clear();
-        } else {
-            current.push(line);
-        }
-    }
-    let tail = current.join("\n").trim().to_owned();
-    if !tail.is_empty() {
-        variants.push(tail);
-    }
-    variants
 }
 
 fn choose_reply_variant<'a>(variants: &'a [String], last_index: &mut Option<usize>) -> &'a str {
@@ -718,10 +749,12 @@ fn choose_reply_variant<'a>(variants: &'a [String], last_index: &mut Option<usiz
     }
     let bytes = Uuid::new_v4();
     let seed = usize::from(bytes.as_bytes()[0]) | (usize::from(bytes.as_bytes()[1]) << 8);
-    let mut idx = seed % variants.len();
-    if *last_index == Some(idx) {
-        idx = (idx + 1) % variants.len();
-    }
+    let idx = if let Some(prev) = (*last_index).filter(|&i| i < variants.len()) {
+        let pick = seed % (variants.len() - 1);
+        if pick >= prev { pick + 1 } else { pick }
+    } else {
+        seed % variants.len()
+    };
     *last_index = Some(idx);
     &variants[idx]
 }
@@ -737,12 +770,36 @@ fn render_reply_template(
     } else {
         event.sender.trim()
     };
-    template
-        .replace("{sender}", sender)
-        .replace("{content}", &preview(&event.content))
-        .replace("{time}", &now.format("%H:%M").to_string())
-        .replace("{date}", &now.format("%Y-%m-%d").to_string())
-        .replace("{rule}", &rule.name)
+    let content_preview = preview(&event.content);
+    let time_str = now.format("%H:%M").to_string();
+    let date_str = now.format("%Y-%m-%d").to_string();
+    let mut rendered = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(pos) = rest.find('{') {
+        rendered.push_str(&rest[..pos]);
+        let tail = &rest[pos..];
+        if let Some(after) = tail.strip_prefix("{sender}") {
+            rendered.push_str(sender);
+            rest = after;
+        } else if let Some(after) = tail.strip_prefix("{content}") {
+            rendered.push_str(&content_preview);
+            rest = after;
+        } else if let Some(after) = tail.strip_prefix("{time}") {
+            rendered.push_str(&time_str);
+            rest = after;
+        } else if let Some(after) = tail.strip_prefix("{date}") {
+            rendered.push_str(&date_str);
+            rest = after;
+        } else if let Some(after) = tail.strip_prefix("{rule}") {
+            rendered.push_str(&rule.name);
+            rest = after;
+        } else {
+            rendered.push('{');
+            rest = &tail[1..];
+        }
+    }
+    rendered.push_str(rest);
+    rendered
 }
 
 fn event_is_group(rule: &RuleConfig, source: &EventSource, event: &MessageEvent) -> bool {
@@ -1392,7 +1449,7 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
     let mut recent_messages = HashSet::new();
     let mut recent_replies: VecDeque<(String, String, Instant)> = VecDeque::new();
     let mut last_replies_by_scope: HashMap<String, Instant> = HashMap::new();
-    let mut reply_in_flight = false;
+    let mut in_flight_reply: Option<InFlightReply> = None;
     // ponytail: one ordered queue is enough because every message uses the rule's fixed delay.
     let mut pending_replies: VecDeque<(Instant, EventSource, MessageEvent)> = VecDeque::new();
     let worker_bus_start = Arc::new(Mutex::new(()));
@@ -1408,6 +1465,7 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
                         recent_order: &mut VecDeque<String>,
                         recent_messages: &mut HashSet<String>,
                         recent_replies: &mut VecDeque<(String, String, Instant)>,
+                        in_flight_reply: Option<&InFlightReply>,
                         last_replies_by_scope: &HashMap<String, Instant>,
                         pending_replies: &mut VecDeque<(Instant, EventSource, MessageEvent)>| {
         let Some(slot) = slots.get(slot_idx) else {
@@ -1447,7 +1505,10 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
             return;
         }
         recent_replies.retain(|(_, _, sent)| sent.elapsed() <= RECENT_REPLY_TTL);
-        let is_own_recent_reply = recent_replies.iter().any(|(conversation, text, _)| {
+        let is_own_recent_reply = in_flight_reply.is_some_and(|flight| {
+            flight.conversation_id == event.conversation_id
+                && matches_own_recent_reply(&flight.reply_text, &event.content, rule.mention_sender)
+        }) || recent_replies.iter().any(|(conversation, text, _)| {
             conversation == &event.conversation_id
                 && matches_own_recent_reply(text, &event.content, rule.mention_sender)
         });
@@ -1480,20 +1541,38 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
             append_log(&data_dir, rule_id, "自动回复为空，已记录命中但未发送消息");
             return;
         }
+        let now = Instant::now();
         let scope_key = cooldown_scope_key(rule.cooldown_scope, &event);
-        if reply_in_cooldown(
-            last_replies_by_scope.get(&scope_key).copied(),
+        let latest_pending_due = pending_replies
+            .iter()
+            .rev()
+            .find(|(_, _, pending_event)| {
+                cooldown_scope_key(rule.cooldown_scope, pending_event) == scope_key
+            })
+            .map(|(due, _, _)| *due);
+        if let Some(reason) = check_enqueue_cooldown(
+            &scope_key,
             rule.reply_cooldown_minutes,
-            Instant::now(),
+            rule.reply_delay_seconds,
+            now,
+            last_replies_by_scope,
+            in_flight_reply.map(|flight| flight.cooldown_key.as_str()),
+            latest_pending_due,
         ) {
-            append_log(
-                &data_dir,
-                rule_id,
-                &format!(
-                    "自动回复冷却中（{} 分钟），已跳过本次回复",
-                    rule.reply_cooldown_minutes
+            let log_msg = match reason {
+                CooldownSkipReason::Active(remaining) => format!(
+                    "自动回复冷却中（{} 分钟，剩余约 {} 秒），已跳过本次回复",
+                    rule.reply_cooldown_minutes,
+                    cooldown_remaining_secs(remaining)
                 ),
-            );
+                CooldownSkipReason::InFlight => {
+                    "自动回复冷却中（同范围已有回复正在发送），已跳过本次回复".to_owned()
+                }
+                CooldownSkipReason::Pending => {
+                    "自动回复冷却中（同范围已有待发送回复），已跳过本次回复".to_owned()
+                }
+            };
+            append_log(&data_dir, rule_id, &log_msg);
             return;
         }
         if rule.reply_delay_seconds > 0 {
@@ -1504,7 +1583,7 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
             );
         }
         pending_replies.push_back((
-            Instant::now() + Duration::from_secs(rule.reply_delay_seconds),
+            now + Duration::from_secs(rule.reply_delay_seconds),
             source,
             event,
         ));
@@ -1521,6 +1600,7 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
             &mut recent_order,
             &mut recent_messages,
             &mut recent_replies,
+            in_flight_reply.as_ref(),
             &last_replies_by_scope,
             &mut pending_replies,
         );
@@ -1530,7 +1610,7 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
         if stop_requested.load(Ordering::Acquire) {
             break;
         }
-        while !reply_in_flight
+        while in_flight_reply.is_none()
             && pending_replies
                 .front()
                 .is_some_and(|(due, _, _)| *due <= Instant::now())
@@ -1545,7 +1625,7 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
                 continue;
             }
             let scope_key = cooldown_scope_key(rule.cooldown_scope, &event);
-            if reply_in_cooldown(
+            if let Some(remaining) = reply_cooldown_remaining(
                 last_replies_by_scope.get(&scope_key).copied(),
                 rule.reply_cooldown_minutes,
                 Instant::now(),
@@ -1554,8 +1634,9 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
                     &data_dir,
                     rule_id,
                     &format!(
-                        "自动回复冷却中（{} 分钟），已跳过本次回复",
-                        rule.reply_cooldown_minutes
+                        "自动回复冷却中（{} 分钟，剩余约 {} 秒），已跳过本次回复",
+                        rule.reply_cooldown_minutes,
+                        cooldown_remaining_secs(remaining)
                     ),
                 );
                 continue;
@@ -1565,7 +1646,11 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
             if rendered_text.trim().is_empty() {
                 continue;
             }
-            reply_in_flight = true;
+            in_flight_reply = Some(InFlightReply {
+                conversation_id: event.conversation_id.clone(),
+                cooldown_key: scope_key.clone(),
+                reply_text: rendered_text.clone(),
+            });
             let reply_dws = dws.clone();
             let reply_rule = rule.clone();
             let reply_sender = sender.clone();
@@ -1647,7 +1732,7 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
         }
 
         let mut wait = Duration::from_millis(500);
-        if !reply_in_flight
+        if in_flight_reply.is_none()
             && let Some((due, _, _)) = pending_replies.front()
         {
             wait = wait.min(due.saturating_duration_since(Instant::now()));
@@ -1730,21 +1815,28 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
                 sent_message_id,
                 result,
             }) => {
-                reply_in_flight = false;
+                in_flight_reply = None;
                 match result {
                     Ok(()) => {
                         let sent_at = Instant::now();
-                        last_replies_by_scope.insert(cooldown_key, sent_at);
-                        if last_replies_by_scope.len() > 256 {
-                            last_replies_by_scope.retain(|_, sent| {
-                                reply_in_cooldown(Some(*sent), rule.reply_cooldown_minutes, sent_at)
-                            });
+                        if rule.reply_cooldown_minutes > 0 {
+                            last_replies_by_scope.insert(cooldown_key, sent_at);
+                            if last_replies_by_scope.len() > 256 {
+                                last_replies_by_scope.retain(|_, sent| {
+                                    reply_in_cooldown(
+                                        Some(*sent),
+                                        rule.reply_cooldown_minutes,
+                                        sent_at,
+                                    )
+                                });
+                            }
                         }
                         if let Some(msg_id) = sent_message_id {
                             record_recent_message(&mut recent_order, &mut recent_messages, msg_id);
                         }
+                        let summary = preview(&reply_text);
                         recent_replies.push_back((conversation_id, reply_text, sent_at));
-                        append_log(&data_dir, rule_id, "自动回复成功");
+                        append_log(&data_dir, rule_id, &format!("自动回复成功：{summary}"));
                     }
                     Err(error) => append_log(
                         &data_dir,
@@ -1778,6 +1870,7 @@ pub fn run_worker(rule_id: &str, data_directory: &str) {
                     &mut recent_order,
                     &mut recent_messages,
                     &mut recent_replies,
+                    in_flight_reply.as_ref(),
                     &last_replies_by_scope,
                     &mut pending_replies,
                 );
@@ -2272,5 +2365,43 @@ mod tests {
         assert!(rendered_second.contains("李四"));
         assert!(rendered_second.contains("售后值班"));
         assert!(rendered_second.contains(&now.format("%Y-%m-%d").to_string()));
+
+        // Single-pass template rendering does not expand tokens inside incoming message content
+        let mut injected = event;
+        injected.content = "请查收 {rule} 与 {time}".into();
+        let safe_rendered = render_reply_template("收到：{content}", &r, &injected, &now);
+        assert_eq!(safe_rendered, "收到：请查收 {rule} 与 {time}");
+
+        // Cooldown burst protection covers active window, in-flight, and pending replies in same scope
+        let t0 = Instant::now();
+        let mut last_map = HashMap::new();
+        assert_eq!(
+            check_enqueue_cooldown("cid-A", 0, 10, t0, &last_map, Some("cid-A"), Some(t0 + Duration::from_secs(10))),
+            None
+        );
+        assert_eq!(
+            check_enqueue_cooldown("cid-A", 3, 10, t0 + Duration::from_secs(2), &last_map, None, Some(t0 + Duration::from_secs(10))),
+            Some(CooldownSkipReason::Pending)
+        );
+        assert_eq!(
+            check_enqueue_cooldown("cid-B", 3, 10, t0 + Duration::from_secs(2), &last_map, Some("cid-A"), None),
+            None
+        );
+        assert_eq!(
+            check_enqueue_cooldown("cid-A", 3, 10, t0 + Duration::from_secs(10), &last_map, Some("cid-A"), None),
+            Some(CooldownSkipReason::InFlight)
+        );
+        // When delay > cooldown, a later message outside pending_due + cooldown is allowed
+        assert_eq!(
+            check_enqueue_cooldown("cid-A", 1, 120, t0 + Duration::from_secs(70), &last_map, None, Some(t0 + Duration::from_secs(120))),
+            None
+        );
+        last_map.insert("cid-A".to_owned(), t0);
+        assert_eq!(
+            check_enqueue_cooldown("cid-A", 1, 10, t0 + Duration::from_secs(15), &last_map, None, None),
+            Some(CooldownSkipReason::Active(Duration::from_secs(45)))
+        );
+        assert_eq!(cooldown_remaining_secs(Duration::from_millis(500)), 1);
+        assert_eq!(cooldown_remaining_secs(Duration::from_secs(45)), 45);
     }
 }

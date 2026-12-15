@@ -7,6 +7,7 @@ use std::{
     fs::{self, File},
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -624,16 +625,120 @@ pub(crate) fn rule_in_schedule_now(rule: &RuleConfig) -> bool {
     )
 }
 
+pub(crate) fn reply_cooldown_remaining(
+    last_reply_at: Option<Instant>,
+    cooldown_minutes: u64,
+    now: Instant,
+) -> Option<Duration> {
+    if cooldown_minutes == 0 {
+        return None;
+    }
+    let sent = last_reply_at?;
+    let window = Duration::from_secs(cooldown_minutes.saturating_mul(60));
+    window
+        .checked_sub(now.saturating_duration_since(sent))
+        .filter(|remaining| !remaining.is_zero())
+}
+
 pub(crate) fn reply_in_cooldown(
     last_reply_at: Option<Instant>,
     cooldown_minutes: u64,
     now: Instant,
 ) -> bool {
-    cooldown_minutes > 0
-        && last_reply_at.is_some_and(|sent| {
-            now.saturating_duration_since(sent)
-                < Duration::from_secs(cooldown_minutes.saturating_mul(60))
-        })
+    reply_cooldown_remaining(last_reply_at, cooldown_minutes, now).is_some()
+}
+
+fn is_zero_width(ch: char) -> bool {
+    matches!(ch, '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}')
+}
+
+fn is_reply_divider_line(line: &str) -> bool {
+    let mut weight = 0_usize;
+    let mut has_em_dash = false;
+    for ch in line.chars() {
+        if ch.is_whitespace() || is_zero_width(ch) {
+            continue;
+        }
+        match ch {
+            '-' | '\u{FF0D}' | '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2013}' => {
+                weight += 1;
+            }
+            '\u{2014}' | '\u{2015}' | '\u{2500}' => {
+                weight += 2;
+                has_em_dash = true;
+            }
+            _ => return false,
+        }
+    }
+    weight >= 3 || has_em_dash
+}
+
+fn url_ranges(line: &str) -> Vec<(usize, usize)> {
+    static URL_RE: OnceLock<Regex> = OnceLock::new();
+    let re = URL_RE.get_or_init(|| {
+        Regex::new(r"https?://[^\s\x00-\x1f\u{0080}-\u{10FFFF}]+").expect("valid URL regex")
+    });
+    re.find_iter(line).map(|m| (m.start(), m.end())).collect()
+}
+
+fn split_inline_reply_line(line: &str) -> Option<Vec<&str>> {
+    static INLINE_SEP_RE: OnceLock<Regex> = OnceLock::new();
+    let re = INLINE_SEP_RE.get_or_init(|| {
+        Regex::new(r"(?:[-\u{FF0D}]{3,}|(?:\u{2014}[-\u{FF0D}]|[-\u{FF0D}]\u{2014})[-\u{FF0D}\u{2014}]*)")
+            .expect("valid inline separator regex")
+    });
+    let urls = url_ranges(line);
+    let mut parts = Vec::new();
+    let mut last = 0;
+    let mut found = false;
+    for m in re.find_iter(line) {
+        if urls.iter().any(|&(start, end)| m.start() >= start && m.end() <= end) {
+            continue;
+        }
+        parts.push(&line[last..m.start()]);
+        last = m.end();
+        found = true;
+    }
+    if !found {
+        return None;
+    }
+    parts.push(&line[last..]);
+    Some(parts)
+}
+
+pub(crate) fn split_reply_variants(template: &str) -> Vec<String> {
+    let normalized = template.replace("\r\n", "\n").replace('\r', "\n");
+    let mut variants = Vec::new();
+    let mut current: Vec<&str> = Vec::new();
+    let flush = |current: &mut Vec<&str>, variants: &mut Vec<String>| {
+        let candidate = current.join("\n").trim().to_owned();
+        if !candidate.is_empty() {
+            variants.push(candidate);
+        }
+        current.clear();
+    };
+    for line in normalized.split('\n') {
+        if is_reply_divider_line(line) {
+            flush(&mut current, &mut variants);
+        } else if let Some(parts) = split_inline_reply_line(line) {
+            let last_idx = parts.len() - 1;
+            for (idx, part) in parts.into_iter().enumerate() {
+                let piece = part.trim();
+                if idx < last_idx {
+                    if !piece.is_empty() {
+                        current.push(piece);
+                    }
+                    flush(&mut current, &mut variants);
+                } else if !piece.is_empty() {
+                    current.push(piece);
+                }
+            }
+        } else {
+            current.push(line);
+        }
+    }
+    flush(&mut current, &mut variants);
+    variants
 }
 
 pub(crate) fn schedule_window_key(
@@ -815,6 +920,9 @@ pub(crate) fn validate_rule(input: SaveRuleInput, id: String) -> Result<RuleConf
     let reply_text = input.reply_text.trim().to_string();
     if reply_text.chars().count() > 4_000 {
         return Err("自动回复最多 4000 个字符".into());
+    }
+    if !reply_text.is_empty() && split_reply_variants(&reply_text).is_empty() {
+        return Err("自动回复内容不能只包含分隔符，留空表示仅提醒不回复".into());
     }
     if input.reply_delay_seconds > MAX_REPLY_DELAY_SECONDS {
         return Err(format!(
@@ -1041,16 +1149,87 @@ mod tests {
         let sent = Instant::now();
         assert!(!reply_in_cooldown(None, 5, sent));
         assert!(!reply_in_cooldown(Some(sent), 0, sent));
+        assert_eq!(
+            reply_cooldown_remaining(Some(sent), 5, sent + Duration::from_secs(299)),
+            Some(Duration::from_secs(1))
+        );
         assert!(reply_in_cooldown(
             Some(sent),
             5,
             sent + Duration::from_secs(299)
         ));
+        assert_eq!(
+            reply_cooldown_remaining(Some(sent), 5, sent + Duration::from_secs(300)),
+            None
+        );
         assert!(!reply_in_cooldown(
             Some(sent),
             5,
             sent + Duration::from_secs(300)
         ));
+    }
+
+    #[test]
+    fn split_reply_variants_handles_smart_dashes_ime_inline_and_urls() {
+        assert_eq!(split_reply_variants("话术一\n---\n话术二"), vec!["话术一", "话术二"]);
+        assert_eq!(split_reply_variants("话术一\n-----\n话术二"), vec!["话术一", "话术二"]);
+        assert_eq!(split_reply_variants("话术一\n- - -\n话术二"), vec!["话术一", "话术二"]);
+        // macOS Smart Dashes (`---` -> `—-`, `----` -> `——`, single `—`) and Chinese IME (`－－－`, `———`)
+        assert_eq!(split_reply_variants("话术一\n—-\n话术二"), vec!["话术一", "话术二"]);
+        assert_eq!(split_reply_variants("话术一\n——\n话术二"), vec!["话术一", "话术二"]);
+        assert_eq!(split_reply_variants("话术一\n———\n话术二"), vec!["话术一", "话术二"]);
+        assert_eq!(split_reply_variants("话术一\n－－－\n话术二"), vec!["话术一", "话术二"]);
+        assert_eq!(split_reply_variants("话术一\n—\n话术二"), vec!["话术一", "话术二"]);
+        // Inline separators & missing newlines around `---`
+        assert_eq!(split_reply_variants("话术一---话术二"), vec!["话术一", "话术二"]);
+        assert_eq!(split_reply_variants("话术一 --- 话术二 --- 话术三"), vec!["话术一", "话术二", "话术三"]);
+        assert_eq!(split_reply_variants("话术一---\n话术二"), vec!["话术一", "话术二"]);
+        assert_eq!(split_reply_variants("话术一\n---话术二\n第二行"), vec!["话术一", "话术二\n第二行"]);
+        assert_eq!(split_reply_variants("话术一—-话术二"), vec!["话术一", "话术二"]);
+        // Normal prose dashes & URLs must NOT split
+        assert_eq!(
+            split_reply_variants("我 12 月 16 日—12 月 18 日休假中\n紧急事务请联系 @李四"),
+            vec!["我 12 月 16 日—12 月 18 日休假中\n紧急事务请联系 @李四"]
+        );
+        assert_eq!(
+            split_reply_variants("你好——我现在在开会，电话 400-800-1234"),
+            vec!["你好——我现在在开会，电话 400-800-1234"]
+        );
+        assert_eq!(
+            split_reply_variants("资料地址：https://example.com/a---b --- 收到马上处理"),
+            vec!["资料地址：https://example.com/a---b", "收到马上处理"]
+        );
+        assert!(split_reply_variants("---\n   \n———").is_empty());
+
+        assert!(
+            validate_rule(
+                SaveRuleInput {
+                    id: None,
+                    name: "仅分隔符".into(),
+                    group_ids: vec!["cid-test".into()],
+                    people: vec![],
+                    triggers: vec![],
+                    trigger_mode: TriggerMode::Any,
+                    exclude_keywords: vec![],
+                    only_at_me: false,
+                    reply_text: "---\n---".into(),
+                    reply_delay_seconds: 0,
+                    reply_cooldown_minutes: 0,
+                    cooldown_scope: CooldownScope::Rule,
+                    schedule_start: String::new(),
+                    schedule_end: String::new(),
+                    schedule_days: vec![],
+                    schedule_auto_start: false,
+                    ai_tag: true,
+                    mention_sender: false,
+                    windows_notify: false,
+                    wechat_notify: false,
+                    restart_if_running: false,
+                },
+                "rule-sep-only".into(),
+            )
+            .is_err()
+        );
     }
 
     #[test]
