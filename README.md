@@ -105,6 +105,25 @@ npx -y @tauri-apps/cli@2 build --bundles nsis
 
 安装包位于 `src-tauri\target\release\bundle\nsis`。
 
+## 版本检查与更新配置
+
+应用内置了轻量更新检查能力（启动时静默检查，也可在「应用设置 → 版本与更新」手动检查，发现新版本后引导用户在浏览器下载新版 `*-setup.exe` 覆盖安装，不会丢失原有规则与授权绑定）：
+
+1. 在 `src-tauri/src/updater.rs` 中将预留常量 `UPDATE_MANIFEST_URL` 填为你的静态 HTTPS 清单地址（如对象存储 OSS/COS 或公司内网地址）：
+   ```rust
+   pub(crate) const UPDATE_MANIFEST_URL: &str = "https://dl.example.com/dingtalk-auto-reply/version.json";
+   ```
+   本地调试时也可不改代码，直接通过环境变量 `AUTO_REPLY_UPDATE_URL` 临时覆盖（开发调试时允许 `http://127.0.0.1` / `http://localhost`）。
+2. 在该地址托管如下格式的 `version.json`（仅接受 `https://` 下载地址）：
+   ```json
+   {
+     "version": "0.5.0",
+     "publishedAt": "2026-12-15",
+     "notes": "1. 优化界面布局\n2. 新增企业 CLI 权限预检与手动安装引导",
+     "downloadUrl": "https://dl.example.com/dingtalk-auto-reply/DingTalk-Auto-Reply-0.5.0-x64-setup.exe"
+   }
+   ```
+
 ## 数据与日志
 
 规则保存在 Tauri 应用数据目录下的 `auto-reply-rules.json`，应用设置保存在 `app-settings.json`，日志文件名为 `rule-<规则ID>.log`。可在右上角“设置”弹窗中一键导出或合并导入规则 JSON。DWS 授权令牌由 DWS 自己保存；微信 ClawBot 凭证保存在当前 Windows 用户的应用数据目录中，均不会写入规则配置或日志。

@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 mod config;
 mod dws;
+mod updater;
 mod wechat;
 mod worker;
 
@@ -42,6 +43,7 @@ use dws::{
     ensure_personal_event_bus, find_dws, hide_window, install_dws_blocking, login_dws_blocking,
     managed_dws_path, probe_cli_access, search_groups_blocking, search_people_blocking,
 };
+use updater::{UpdateCheckResult, check_for_updates_blocking, open_download_url_blocking};
 use worker::{WorkerStdoutMessage, parse_worker_stdout_line};
 
 const TRAY_ID: &str = "main-tray";
@@ -55,6 +57,7 @@ struct EnvironmentView {
     dws_path: Option<String>,
     managed_dws_dir: String,
     platform: String,
+    app_version: String,
     authenticated: bool,
     account_name: Option<String>,
     corp_name: Option<String>,
@@ -105,6 +108,7 @@ async fn environment(state: State<'_, Arc<AppState>>) -> Result<EnvironmentView,
                 .map(|value| value.display_path.display().to_string()),
             managed_dws_dir: managed_dir,
             platform: env::consts::OS.to_owned(),
+            app_version: env!("CARGO_PKG_VERSION").to_owned(),
             authenticated: auth.authenticated,
             account_name: auth.account_name,
             corp_name: auth.corp_name,
@@ -156,6 +160,20 @@ async fn open_dws_install_dir(state: State<'_, Arc<AppState>>) -> Result<String,
     })
     .await
     .map_err(|error| format!("打开 DWS 目录异常：{error}"))?
+}
+
+#[tauri::command]
+async fn check_for_updates() -> Result<UpdateCheckResult, String> {
+    tauri::async_runtime::spawn_blocking(check_for_updates_blocking)
+        .await
+        .map_err(|error| format!("检查更新任务异常：{error}"))
+}
+
+#[tauri::command]
+async fn open_download_url(url: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || open_download_url_blocking(&url))
+        .await
+        .map_err(|error| format!("打开下载链接任务异常：{error}"))?
 }
 
 #[tauri::command]
@@ -1271,6 +1289,8 @@ pub fn run() {
             environment,
             check_cli_access,
             open_dws_install_dir,
+            check_for_updates,
+            open_download_url,
             install_dws,
             login_dws,
             wechat_status,

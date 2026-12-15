@@ -30,11 +30,12 @@
                 <circle cx="10" cy="14.3" r=".65" fill="currentColor" stroke="none"/>
               </svg>
             </button>
-            <button id="openAppSettings" class="icon-button sidebar-settings-btn" type="button" title="应用设置（托盘、自启与导入导出）" aria-label="应用设置" aria-haspopup="dialog" aria-controls="appSettingsDialog">
+            <button id="openAppSettings" class="icon-button sidebar-settings-btn" type="button" title="应用设置（托盘、自启、更新与备份）" aria-label="应用设置" aria-haspopup="dialog" aria-controls="appSettingsDialog">
               <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="10" cy="10" r="2.6"/>
                 <path d="M10 3.2v1.4M10 15.4v1.4M3.2 10h1.4M15.4 10h1.4M5.2 5.2l1 1M13.8 13.8l1 1M14.8 5.2l-1 1M6.2 13.8l-1 1"/>
               </svg>
+              <span id="updateDot" class="update-dot" hidden></span>
             </button>
           </div>
         </header>
@@ -110,6 +111,18 @@
 
           <section id="configPane" class="detail-scroll" role="tabpanel" aria-labelledby="configTab">
             <div class="detail-content">
+              <section id="updateNoticeBanner" class="setup-banner update-banner" aria-live="polite" hidden>
+                <div class="setup-banner-copy">
+                  <strong id="updateNoticeTitle">发现新版本</strong>
+                  <p id="updateNoticeSummary">下载新版安装包后直接覆盖安装即可，原有规则与登录绑定会自动保留。</p>
+                </div>
+                <div class="setup-banner-actions">
+                  <button id="openUpdateModalBtn" class="inline-action-btn" type="button">更新说明</button>
+                  <button id="bannerDownloadUpdateBtn" class="inline-action-btn accent" type="button">下载新版</button>
+                  <button id="dismissUpdateBannerBtn" class="inline-action-btn" type="button">稍后</button>
+                </div>
+              </section>
+
               <section id="setupGuideBanner" class="setup-banner" aria-live="polite" hidden>
                 <div class="setup-banner-copy">
                   <strong id="setupGuideTitle">首次使用准备</strong>
@@ -523,6 +536,17 @@
             <input id="importRulesFile" type="file" accept=".json,application/json" hidden />
           </div>
         </div>
+        <div class="modal-backup-box">
+          <div class="update-settings-head">
+            <strong>版本与更新</strong>
+            <span id="appVersionBadge" class="status-pill neutral">v0.4.0</span>
+          </div>
+          <small id="updateStatusText" class="update-status-text">点击下方按钮检查是否有新版本可用。</small>
+          <div class="modal-backup-actions">
+            <button id="checkUpdateBtn" class="secondary compact-btn" type="button">检查更新</button>
+            <button id="settingsDownloadUpdateBtn" class="primary compact-btn" type="button" hidden>查看并下载新版</button>
+          </div>
+        </div>
       </div>
       <div class="modal-actions">
         <button id="quitAppBtn" class="danger" type="button">退出应用</button>
@@ -660,6 +684,27 @@
 
       <div class="modal-actions">
         <button id="dismissHelpGuide" class="primary" type="button">我知道了</button>
+      </div>
+    </dialog>
+
+    <dialog id="updateModal" class="modal-card update-dialog" aria-labelledby="updateModalTitle">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">SOFTWARE UPDATE</p>
+          <h2 id="updateModalTitle">发现新版本</h2>
+        </div>
+        <button id="closeUpdateModal" class="icon-button modal-close" type="button" aria-label="关闭更新说明">×</button>
+      </div>
+      <div class="update-meta-row">
+        <span id="updateVersionCompare" class="status-pill running">v0.4.0 → v0.5.0</span>
+        <small id="updatePublishedAt" class="update-published-at"></small>
+      </div>
+      <pre id="updateNotesBox" class="update-notes-box">暂无更新说明。</pre>
+      <p class="update-install-tip">下载新版安装程序（<code>*-setup.exe</code>）后直接双击覆盖安装即可，原有规则与登录绑定均会自动保留。</p>
+      <div class="modal-actions">
+        <button id="copyUpdateUrlBtn" class="secondary" type="button">复制链接</button>
+        <button id="dismissUpdateModal" class="secondary" type="button">稍后再说</button>
+        <button id="downloadUpdateBtn" class="primary" type="button">打开浏览器下载</button>
       </div>
     </dialog>
 

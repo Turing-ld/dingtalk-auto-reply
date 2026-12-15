@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f7f9fd" />
+    <meta
+      name="description"
+      content="钉钉自动回复 — 钉钉官方 DWS 驱动的桌面端实时消息监听与自动回复工具，下载 Windows 安装版。"
+    />
+    <title>钉钉自动回复 — 下载</title>
+    <link rel="icon" type="image/png" href="./icon.png" />
+    <link rel="apple-touch-icon" href="./icon.png" />
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f7f9fd;
+        --ink: #0f172a;
+        --ink-soft: #475569;
+        --ink-muted: #64748b;
+        --ink-faint: #94a3b8;
+        --blue-400: #3b92ff;
+        --blue-500: #2563eb;
+        --blue-600: #1d4ed8;
+        --blue-soft: rgba(37, 99, 235, 0.08);
+        --blue-border: rgba(37, 99, 235, 0.16);
+        --line: rgba(15, 23, 42, 0.075);
+        --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI",
+          "Microsoft YaHei", -apple-system, BlinkMacSystemFont,
+          "Segoe UI Variable", "Segoe UI", sans-serif;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        position: relative;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        overflow-x: hidden;
+        background-color: var(--bg);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        text-rendering: optimizeLegibility;
+      }
+
+      /* Studio atmospheric backdrop */
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        overflow: hidden;
+      }
+
+      .backdrop::before {
+        content: "";
+        position: absolute;
+        inset: -12% -10% auto -10%;
+        height: 82%;
+        background:
+          radial-gradient(
+            ellipse 56% 52% at 50% 8%,
+            rgba(59, 146, 255, 0.2),
+            rgba(37, 99, 235, 0.06) 46%,
+            transparent 76%
+          ),
+          radial-gradient(
+            circle 460px at 22% 24%,
+            rgba(96, 165, 250, 0.11),
+            transparent 70%
+          ),
+          radial-gradient(
+            circle 440px at 78% 28%,
+            rgba(99, 102, 241, 0.07),
+            transparent 72%
+          );
+      }
+
+      .backdrop-grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(to right, rgba(15, 23, 42, 0.042) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(15, 23, 42, 0.042) 1px, transparent 1px);
+        background-size: 44px 44px;
+        -webkit-mask-image: radial-gradient(
+          ellipse 66% 58% at 50% 42%,
+          rgba(0, 0, 0, 0.9) 14%,
+          rgba(0, 0, 0, 0.25) 48%,
+          transparent 76%
+        );
+        mask-image: radial-gradient(
+          ellipse 66% 58% at 50% 42%,
+          rgba(0, 0, 0, 0.9) 14%,
+          rgba(0, 0, 0, 0.25) 48%,
+          transparent 76%
+        );
+      }
+
+      /* Main centered hero */
+      main {
+        position: relative;
+        z-index: 1;
+        flex: 1 0 auto;
+        display: grid;
+        place-items: center;
+        padding: clamp(40px, 7vh, 72px) 24px clamp(24px, 4vh, 40px);
+      }
+
+      .hero {
+        width: 100%;
+        max-width: 560px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+      }
+
+      /* App Icon Stage */
+      .icon-stage {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 132px;
+        height: 132px;
+        margin-bottom: 22px;
+        animation: riseIn 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+
+      .icon-stage::before {
+        content: "";
+        position: absolute;
+        inset: -14px;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle,
+          rgba(59, 146, 255, 0.24) 0%,
+          rgba(37, 99, 235, 0.07) 48%,
+          transparent 72%
+        );
+        pointer-events: none;
+      }
+
+      .icon-stage::after {
+        content: "";
+        position: absolute;
+        inset: 4px;
+        border-radius: 36px;
+        border: 1px solid rgba(37, 99, 235, 0.12);
+        background: rgba(255, 255, 255, 0.56);
+        box-shadow:
+          0 1px 0 rgba(255, 255, 255, 0.9) inset,
+          0 16px 40px -16px rgba(37, 99, 235, 0.22);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        pointer-events: none;
+      }
+
+      .app-icon {
+        position: relative;
+        z-index: 1;
+        width: 96px;
+        height: 96px;
+        display: block;
+        user-select: none;
+        -webkit-user-drag: none;
+        filter: drop-shadow(0 14px 24px rgba(29, 78, 216, 0.28))
+          drop-shadow(0 4px 8px rgba(15, 23, 42, 0.1));
+        transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+          filter 280ms ease;
+      }
+
+      .icon-stage:hover .app-icon {
+        transform: translateY(-2px) scale(1.02);
+        filter: drop-shadow(0 18px 28px rgba(29, 78, 216, 0.34))
+          drop-shadow(0 6px 10px rgba(15, 23, 42, 0.12));
+      }
+
+      /* Brand Headline */
+      h1 {
+        margin: 0;
+        font-size: clamp(34px, 5.4vw, 48px);
+        font-weight: 700;
+        line-height: 1.18;
+        letter-spacing: -0.025em;
+        background: linear-gradient(180deg, #0b1324 0%, #1e293b 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: riseIn 560ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+      }
+
+      .subtitle {
+        margin: 14px 0 0;
+        max-width: 34em;
+        font-size: clamp(15px, 2vw, 17px);
+        font-weight: 400;
+        line-height: 1.65;
+        color: var(--ink-soft);
+        letter-spacing: 0.005em;
+        animation: riseIn 560ms cubic-bezier(0.22, 1, 0.36, 1) 130ms both;
+      }
+
+      /* Primary Download CTA */
+      .cta-group {
+        margin-top: 34px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        animation: riseIn 560ms cubic-bezier(0.22, 1, 0.36, 1) 190ms both;
+      }
+
+      .download-btn {
+        position: relative;
+        overflow: hidden;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 11px;
+        min-width: 256px;
+        padding: 15px 30px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: linear-gradient(180deg, #347dff 0%, #235de6 58%, #1d4ed8 100%);
+        color: #ffffff;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        text-decoration: none;
+        box-shadow:
+          0 1px 0 rgba(255, 255, 255, 0.28) inset,
+          0 14px 30px -8px rgba(37, 99, 235, 0.5),
+          0 4px 10px -2px rgba(29, 78, 216, 0.26);
+        transition:
+          transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+          box-shadow 200ms ease,
+          filter 180ms ease;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      .download-btn::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: -65%;
+        width: 55%;
+        height: 100%;
+        background: linear-gradient(
+          105deg,
+          transparent 0%,
+          rgba(255, 255, 255, 0.22) 50%,
+          transparent 100%
+        );
+        transform: skewX(-18deg);
+        transition: left 560ms cubic-bezier(0.22, 1, 0.36, 1);
+        pointer-events: none;
+      }
+
+      .download-btn:hover {
+        transform: translateY(-2px);
+        filter: brightness(1.03);
+        box-shadow:
+          0 1px 0 rgba(255, 255, 255, 0.34) inset,
+          0 18px 36px -8px rgba(37, 99, 235, 0.56),
+          0 6px 14px -2px rgba(29, 78, 216, 0.3);
+      }
+
+      .download-btn:hover::before {
+        left: 130%;
+      }
+
+      .download-btn:active {
+        transform: translateY(0) scale(0.985);
+        box-shadow:
+          0 1px 0 rgba(255, 255, 255, 0.2) inset,
+          0 8px 18px -6px rgba(37, 99, 235, 0.45),
+          0 2px 6px -1px rgba(29, 78, 216, 0.24);
+      }
+
+      .download-btn:focus-visible {
+        outline: 3px solid rgba(37, 99, 235, 0.34);
+        outline-offset: 4px;
+      }
+
+      .download-btn svg {
+        flex: 0 0 auto;
+        display: block;
+      }
+
+      .win-icon {
+        width: 17px;
+        height: 17px;
+        opacity: 0.96;
+      }
+
+      .arrow-icon {
+        width: 17px;
+        height: 17px;
+        opacity: 0.9;
+        transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .download-btn:hover .arrow-icon {
+        transform: translateY(2px);
+      }
+
+      /* Metadata strip */
+      .meta {
+        margin-top: 18px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 8px 10px;
+        font-size: 13px;
+        line-height: 1.4;
+        color: var(--ink-muted);
+      }
+
+      .version-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--blue-border);
+        background: var(--blue-soft);
+        color: var(--blue-600);
+        font-size: 12.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .version-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--blue-500);
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+      }
+
+      .meta-sep {
+        color: rgba(100, 116, 139, 0.6);
+        user-select: none;
+      }
+
+      .download-status {
+        margin: 12px 0 0;
+        min-height: 20px;
+        font-size: 12.5px;
+        color: var(--blue-600);
+        opacity: 0;
+        transform: translateY(4px);
+        transition: opacity 220ms ease, transform 220ms ease;
+      }
+
+      .download-status.visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      /* Minimal footer */
+      footer {
+        position: relative;
+        z-index: 1;
+        flex: 0 0 auto;
+        padding: 0 24px 26px;
+        text-align: center;
+        font-size: 12px;
+        color: var(--ink-faint);
+        letter-spacing: 0.01em;
+        animation: fadeIn 560ms cubic-bezier(0.22, 1, 0.36, 1) 250ms both;
+      }
+
+      @keyframes riseIn {
+        from {
+          opacity: 0;
+          transform: translateY(12px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+
+      @media (max-width: 520px) {
+        .icon-stage {
+          width: 112px;
+          height: 112px;
+          margin-bottom: 18px;
+        }
+
+        .icon-stage::after {
+          border-radius: 30px;
+        }
+
+        .app-icon {
+          width: 82px;
+          height: 82px;
+        }
+
+        .cta-group {
+          width: 100%;
+          margin-top: 28px;
+        }
+
+        .download-btn {
+          width: 100%;
+          max-width: 320px;
+          padding: 15px 24px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .icon-stage,
+        h1,
+        .subtitle,
+        .cta-group,
+        footer {
+          animation: none;
+        }
+
+        .app-icon,
+        .download-btn,
+        .download-btn::before,
+        .arrow-icon,
+        .download-status {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="backdrop" aria-hidden="true">
+      <div class="backdrop-grid"></div>
+    </div>
+
+    <main>
+      <section class="hero" aria-labelledby="heroTitle">
+        <div class="icon-stage">
+          <img
+            class="app-icon"
+            src="./icon.png"
+            alt="钉钉自动回复"
+            width="96"
+            height="96"
+            decoding="async"
+          />
+        </div>
+
+        <h1 id="heroTitle">钉钉自动回复</h1>
+        <p class="subtitle">钉钉官方 DWS 驱动的桌面端实时消息监听与自动回复工具</p>
+
+        <div class="cta-group">
+          <a
+            id="downloadBtn"
+            class="download-btn"
+            href="./DingTalk-Auto-Reply-0.4.0-x64-setup.exe"
+            download="DingTalk-Auto-Reply-0.4.0-x64-setup.exe"
+          >
+            <svg
+              class="win-icon"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                d="M2.5 3.6 9.3 2.7v6.6H2.5V3.6Zm7.8-1L17.5 1.7v7.6h-7.2V2.6ZM2.5 10.7h6.8v6.6l-6.8-.9v-5.7Zm7.8 0h7.2v7.6l-7.2-1v-6.6Z"
+              />
+            </svg>
+            <span id="downloadLabel">下载 Windows 安装版</span>
+            <svg
+              class="arrow-icon"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M10 3.75v9.5" />
+              <path d="M5.75 9.75 10 14l4.25-4.25" />
+              <path d="M4.25 16.25h11.5" />
+            </svg>
+          </a>
+
+          <div class="meta" aria-label="安装包信息">
+            <span class="version-pill" id="versionPill">
+              <span class="version-dot" aria-hidden="true"></span>
+              <span id="versionText">v0.4.0</span>
+            </span>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span id="platformText">Windows 10 / 11 (64 位)</span>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span id="packageText">Setup 安装包</span>
+          </div>
+
+          <p
+            id="downloadStatus"
+            class="download-status"
+            role="status"
+            aria-live="polite"
+          ></p>
+        </div>
+      </section>
+    </main>
+
+    <footer>DingTalk Auto Reply · 本地运行，不保存授权令牌</footer>
+
+    <script>
+      (() => {
+        // 默认下载配置：部署静态站点时可直接修改此处，或直接更新同目录下的 version.json
+        const DOWNLOAD_CONFIG = {
+          version: "0.4.0",
+          platform: "Windows 10 / 11 (64 位)",
+          packageLabel: "Setup 安装包",
+          downloadUrl: "./DingTalk-Auto-Reply-0.4.0-x64-setup.exe",
+          manifestUrl: "./version.json",
+        };
+
+        const downloadBtn = document.getElementById("downloadBtn");
+        const versionPill = document.getElementById("versionPill");
+        const versionText = document.getElementById("versionText");
+        const platformText = document.getElementById("platformText");
+        const packageText = document.getElementById("packageText");
+        const statusEl = document.getElementById("downloadStatus");
+
+        function isSafeDownloadUrl(raw) {
+          if (typeof raw !== "string") return false;
+          const trimmed = raw.trim();
+          if (!trimmed || /[\u0000-\u001f]/.test(trimmed)) return false;
+          if (trimmed.startsWith("./") || trimmed.startsWith("/")) return true;
+          try {
+            const parsed = new URL(trimmed, window.location.href);
+            if (parsed.protocol === "https:") return true;
+            if (
+              parsed.protocol === "http:" &&
+              (parsed.hostname === "localhost" ||
+                parsed.hostname === "127.0.0.1" ||
+                parsed.hostname === "::1")
+            ) {
+              return true;
+            }
+            return false;
+          } catch {
+            return false;
+          }
+        }
+
+        function extractFileName(url) {
+          try {
+            const parsed = new URL(url, window.location.href);
+            const segment = parsed.pathname.split("/").filter(Boolean).pop();
+            return segment ? decodeURIComponent(segment) : "";
+          } catch {
+            return "";
+          }
+        }
+
+        function formatVersion(raw) {
+          const clean = String(raw || "")
+            .trim()
+            .replace(/^[vV]+/, "");
+          return clean ? `v${clean}` : "";
+        }
+
+        function applyReleaseInfo(info) {
+          const version = formatVersion(info.version);
+          if (version) {
+            versionText.textContent = version;
+          }
+          if (info.publishedAt) {
+            versionPill.title = `发布日期：${info.publishedAt}`;
+          }
+          if (info.platform) {
+            platformText.textContent = info.platform;
+          }
+          if (info.packageLabel) {
+            packageText.textContent = info.packageLabel;
+          }
+          if (isSafeDownloadUrl(info.downloadUrl)) {
+            const url = info.downloadUrl.trim();
+            downloadBtn.setAttribute("href", url);
+            const fileName = extractFileName(url);
+            if (fileName) {
+              downloadBtn.setAttribute("download", fileName);
+            } else {
+              downloadBtn.removeAttribute("download");
+            }
+          }
+        }
+
+        applyReleaseInfo(DOWNLOAD_CONFIG);
+
+        let statusTimer = 0;
+        downloadBtn.addEventListener("click", () => {
+          const fileName =
+            downloadBtn.getAttribute("download") ||
+            extractFileName(downloadBtn.getAttribute("href") || "");
+          statusEl.textContent = fileName
+            ? `正在开始下载 ${fileName}…`
+            : "正在开始下载安装包…";
+          statusEl.classList.add("visible");
+          window.clearTimeout(statusTimer);
+          statusTimer = window.setTimeout(() => {
+            statusEl.classList.remove("visible");
+          }, 5000);
+        });
+
+        // 当页面通过 HTTP/HTTPS 托管时，自动读取同目录的 version.json 同步最新版本号与下载地址
+        if (
+          DOWNLOAD_CONFIG.manifestUrl &&
+          (window.location.protocol === "http:" ||
+            window.location.protocol === "https:")
+        ) {
+          fetch(DOWNLOAD_CONFIG.manifestUrl, { cache: "no-cache" })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((manifest) => {
+              if (!manifest || typeof manifest !== "object") return;
+              applyReleaseInfo({
+                version: manifest.version,
+                publishedAt:
+                  manifest.publishedAt ||
+                  manifest.published_at ||
+                  manifest.pub_date ||
+                  "",
+                downloadUrl:
+                  manifest.downloadUrl ||
+                  manifest.download_url ||
+                  manifest.url ||
+                  "",
+              });
+            })
+            .catch(() => {
+              // 静默回退到页面内置默认配置
+            });
+        }
+      })();
+    </script>
+  </body>
+</html>

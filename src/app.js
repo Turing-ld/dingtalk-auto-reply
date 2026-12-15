@@ -15,6 +15,7 @@ let envState = {
   dwsPath: null,
   managedDwsDir: "",
   platform: "",
+  appVersion: "",
   authenticated: false,
   accountName: null,
   corpName: null,
@@ -22,6 +23,17 @@ let envState = {
 let cliAccessState = { status: "idle", message: "", detail: null };
 let cliProbeBusy = false;
 let lastDwsInstallError = "";
+let updateState = {
+  status: "idle",
+  currentVersion: "",
+  latestVersion: null,
+  publishedAt: null,
+  notes: null,
+  downloadUrl: null,
+  message: "",
+};
+let updateBannerDismissed = false;
+let updateCheckBusy = false;
 let toastTimer;
 let latestLogLines = [];
 let logFilter = "all";
@@ -241,9 +253,114 @@ async function refreshAppSettings() {
   }
 }
 
+function renderUpdateUi() {
+  const version = updateState.currentVersion || envState.appVersion;
+  if (version) {
+    $("#appVersionBadge").textContent = `v${version}`;
+  }
+  const hasUpdate = updateState.status === "update_available" && Boolean(updateState.latestVersion);
+  $("#updateDot").hidden = !hasUpdate;
+  $("#settingsDownloadUpdateBtn").hidden = !hasUpdate;
+
+  const statusText = $("#updateStatusText");
+  if (updateCheckBusy) {
+    statusText.textContent = "正在检查更新…";
+  } else if (hasUpdate) {
+    statusText.textContent = `发现新版本 v${updateState.latestVersion}（当前 v${version || ""}），建议下载覆盖安装。`;
+  } else if (updateState.message) {
+    statusText.textContent = updateState.message;
+  } else {
+    statusText.textContent = "点击下方按钮检查是否有新版本可用。";
+  }
+
+  const banner = $("#updateNoticeBanner");
+  if (hasUpdate && !updateBannerDismissed) {
+    banner.hidden = false;
+    $("#updateNoticeTitle").textContent = `发现新版本 v${updateState.latestVersion}`;
+    $("#updateNoticeSummary").textContent = `当前版本 v${version || ""} · 下载新版安装包覆盖安装即可，不会丢失规则和登录状态。`;
+    $("#bannerDownloadUpdateBtn").hidden = !updateState.downloadUrl;
+  } else {
+    banner.hidden = true;
+  }
+
+  const checkBtn = $("#checkUpdateBtn");
+  checkBtn.disabled = updateCheckBusy;
+  checkBtn.textContent = updateCheckBusy ? "正在检查…" : "检查更新";
+}
+
+function openUpdateModal() {
+  const version = updateState.currentVersion || envState.appVersion || "当前版本";
+  const latest = updateState.latestVersion || "";
+  $("#updateVersionCompare").textContent = latest ? `v${version} → v${latest}` : `v${version}`;
+  $("#updatePublishedAt").textContent = updateState.publishedAt ? `发布日期：${updateState.publishedAt}` : "";
+  $("#updateNotesBox").textContent = updateState.notes || "暂无更新说明。";
+  $("#downloadUpdateBtn").hidden = !updateState.downloadUrl;
+  $("#copyUpdateUrlBtn").hidden = !updateState.downloadUrl;
+  const dialog = $("#updateModal");
+  if (!dialog.open) dialog.showModal();
+  $("#closeUpdateModal").focus();
+}
+
+function closeUpdateModal() {
+  const dialog = $("#updateModal");
+  if (dialog.open) dialog.close();
+}
+
+async function openUpdateDownload() {
+  if (!updateState.downloadUrl) {
+    toast("更新清单未提供下载地址", true);
+    return;
+  }
+  try {
+    await invoke("open_download_url", { url: updateState.downloadUrl });
+    toast("已在系统浏览器打开下载链接");
+  } catch (error) {
+    toast(errorMessage(error), true);
+  }
+}
+
+async function checkForUpdates({ silent = false } = {}) {
+  if (updateCheckBusy) return updateState;
+  updateCheckBusy = true;
+  renderUpdateUi();
+  try {
+    const result = await invoke("check_for_updates");
+    updateState = {
+      status: result?.status || "error",
+      currentVersion: result?.currentVersion || envState.appVersion || "",
+      latestVersion: result?.latestVersion || null,
+      publishedAt: result?.publishedAt || null,
+      notes: result?.notes || null,
+      downloadUrl: result?.downloadUrl || null,
+      message: result?.message || "",
+    };
+    if (updateState.status === "update_available") {
+      updateBannerDismissed = false;
+      if (!silent) {
+        openUpdateModal();
+      }
+    } else if (!silent) {
+      toast(updateState.message || "检查更新完成", updateState.status === "error");
+    }
+    return updateState;
+  } catch (error) {
+    updateState = {
+      ...updateState,
+      status: "error",
+      message: `检查更新失败：${errorMessage(error)}`,
+    };
+    if (!silent) toast(updateState.message, true);
+    return updateState;
+  } finally {
+    updateCheckBusy = false;
+    renderUpdateUi();
+  }
+}
+
 function openAppSettings() {
   const dialog = $("#appSettingsDialog");
   refreshAppSettings();
+  renderUpdateUi();
   if (!dialog.open) dialog.showModal();
   $("#closeAppSettings").focus();
 }
@@ -1016,6 +1133,7 @@ async function runCliAccessProbe({ showToast = false } = {}) {
 async function refreshEnvironment({ probeCli = true, preserveBlocked = false } = {}) {
   const env = await invoke("environment");
   envState = { ...envState, ...env };
+  renderUpdateUi();
   const badge = $("#environment");
   const hint = $("#environmentHint");
   const button = $("#loginDws");
@@ -1453,12 +1571,40 @@ window.addEventListener("keydown", (event) => {
       || $("#wechatModal").open
       || $("#appSettingsDialog").open
       || $("#helpGuideDialog").open
+      || $("#updateModal").open
     ) {
       return;
     }
     event.preventDefault();
     form.requestSubmit();
   }
+});
+
+$("#checkUpdateBtn").addEventListener("click", () => checkForUpdates({ silent: false }));
+$("#settingsDownloadUpdateBtn").addEventListener("click", () => {
+  closeAppSettings();
+  openUpdateModal();
+});
+$("#openUpdateModalBtn").addEventListener("click", openUpdateModal);
+$("#bannerDownloadUpdateBtn").addEventListener("click", openUpdateDownload);
+$("#dismissUpdateBannerBtn").addEventListener("click", () => {
+  updateBannerDismissed = true;
+  renderUpdateUi();
+});
+$("#closeUpdateModal").addEventListener("click", closeUpdateModal);
+$("#dismissUpdateModal").addEventListener("click", closeUpdateModal);
+$("#downloadUpdateBtn").addEventListener("click", openUpdateDownload);
+$("#copyUpdateUrlBtn").addEventListener("click", () => {
+  if (updateState.downloadUrl) {
+    copyText(updateState.downloadUrl, "下载链接已复制");
+  }
+});
+$("#updateModal").addEventListener("click", (event) => {
+  const dialog = $("#updateModal");
+  const bounds = dialog.getBoundingClientRect();
+  const outside = event.clientX < bounds.left || event.clientX > bounds.right
+    || event.clientY < bounds.top || event.clientY > bounds.bottom;
+  if (outside) closeUpdateModal();
 });
 
 $("#openHelpGuide").addEventListener("click", () => openHelpGuide("quickstart"));
@@ -1693,6 +1839,7 @@ async function init() {
     if (!selectedRuleId && rules.length > 0) {
       loadRule(rules[0]);
     }
+    checkForUpdates({ silent: true });
   } catch (error) {
     toast(errorMessage(error), true);
   }
