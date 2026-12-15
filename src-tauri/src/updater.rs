@@ -23,7 +23,7 @@ use std::{
 /// }
 /// ```
 /// 留空时默认不发起联网请求；开发测试时也可通过环境变量 `AUTO_REPLY_UPDATE_URL` 临时指定。
-pub(crate) const UPDATE_MANIFEST_URL: &str = "";
+pub(crate) const UPDATE_MANIFEST_URL: &str = "https://curvdrv.com/dingtalk-auto/version.json";
 
 const UPDATE_ENV_VAR: &str = "AUTO_REPLY_UPDATE_URL";
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(8);
